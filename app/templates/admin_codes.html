@@ -85,13 +85,38 @@ endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en
 {% endif %}
 
 {# ------------------------------------------------------------ the list #}
+{% set leave_kinds = ["permisjon", "fravaer"] %}
+{% set main = codes|rejectattr("kind", "in", leave_kinds)|list %}
+
+{% macro note_cell(c, hide_standard=false) %}
+  {# One line: long comments are cut off and shown whole on hover. #}
+  {% set text = "" if hide_standard and c.source == "standard" and not c.edited else (c.comment or "") %}
+  <td class="vk-note small" title="{{ text }}">{{ text }}</td>
+  <td class="vk-source small muted">{{ c.source_label }}{% if c.edited and c.source != "manuell" %} · endret{% endif %}</td>
+{% endmacro %}
+
+{% macro actions_cell(c) %}
+  <td class="vk-actions">
+    <button class="btn secondary small vk-edit" type="button" data-code="{{ c.code }}">Endre</button>
+    <form method="post" action="/admin/vaktkoder/fjern" class="inline vk-delete">
+      <input type="hidden" name="code" value="{{ c.code }}">
+      <button class="btn secondary small danger" type="submit">Fjern</button>
+    </form>
+  </td>
+{% endmacro %}
+
+{% macro data_attrs(c) %}data-kind="{{ c.kind }}" data-utpost="{{ c.utpost_code }}"
+    data-code="{{ c.code }}" data-start="{{ c.start or '' }}" data-end="{{ c.end or '' }}"
+    data-category="{{ c.category or '' }}" data-comment="{{ c.comment or '' }}" data-used="{{ c.used }}"{% endmacro %}
+
+<h2 class="vk-h">Vaktkoder <span class="muted small">({{ main|length }})</span></h2>
 <div class="vk-toolbar">
   <div class="vk-filters" role="group" aria-label="Vis">
     {% for key, label in [("alle", "Alle"), ("vanlig", "Fast tid"), ("egen_tid", "Tid per vakt"),
-                          ("ignoreres", "Ignoreres"), ("utpost", "Utpost"), ("permisjon", "Permisjon"),
-                          ("fravaer", "Fravær")] %}
+                          ("ignoreres", "Ignoreres"), ("utpost", "Utpost")] %}
       <button type="button" class="vk-filter {% if key == 'alle' %}active{% endif %}" data-filter="{{ key }}"
-              aria-pressed="{{ 'true' if key == 'alle' else 'false' }}">{{ label }} <span>{{ counts[key] }}</span></button>
+              aria-pressed="{{ 'true' if key == 'alle' else 'false' }}">{{ label }}
+        <span>{{ main|length if key == "alle" else counts[key] }}</span></button>
     {% endfor %}
   </div>
   <span class="uk-spacer"></span>
@@ -99,47 +124,31 @@ endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en
   <button class="btn small vk-new" type="button">+ Ny vaktkode</button>
 </div>
 
-<div class="tablewrap"><table class="vk-table">
-  <thead><tr><th style="width:5.5rem">Kode</th><th style="width:10.5rem">Type</th><th style="width:8rem">Tid</th>
-    <th>Kategori</th><th style="width:5.5rem" title="Vakter de neste fire ukene">I bruk</th>
-    <th>Merknad</th><th style="width:9.5rem"></th></tr></thead>
+<div class="tablewrap"><table class="vk-table vk-main">
+  <thead><tr><th style="width:5rem">Kode</th><th style="width:9rem">Type</th><th style="width:7.5rem">Tid</th>
+    <th style="width:7.5rem">Kategori</th><th style="width:4.5rem" title="Vakter de neste fire ukene">I bruk</th>
+    <th>Merknad</th><th style="width:7rem">Kilde</th><th style="width:8.5rem"></th></tr></thead>
   <tbody>
-  {% for c in codes %}
-    <tr class="vk-row kind-{{ c.kind }}{% if c.deviation %} deviation{% endif %}"
-        data-kind="{{ c.kind }}" data-utpost="{{ c.utpost_code }}"
-        data-code="{{ c.code }}" data-start="{{ c.start or '' }}" data-end="{{ c.end or '' }}"
-        data-category="{{ c.category or '' }}" data-comment="{{ c.comment or '' }}" data-used="{{ c.used }}">
-      <td><strong class="vk-codecell">{{ c.code }}</strong></td>
+  {% for c in main %}
+    <tr class="vk-row kind-{{ c.kind }}{% if c.deviation %} deviation{% endif %}" {{ data_attrs(c) }}>
+      <td><strong class="vk-codecell">{{ c.code }}</strong>
+        {% if not c.reviewed %}<span class="badge draft" title="Lært fra turnusen – ikke bekreftet ennå">ny</span>{% endif %}</td>
       <td>
         {% if c.kind == "ignoreres" %}<span class="badge vk-ignored" title="{{ kind_help.ignoreres }}">⊘ Ignoreres</span>
         {% elif c.kind == "egen_tid" %}<span class="badge vk-pershift" title="{{ kind_help.egen_tid }}">Tid per vakt</span>
-        {% elif c.kind in ("permisjon", "fravaer") %}<span class="badge vk-leave" title="{{ kind_help[c.kind] }}">{{ c.kind_label }}</span>
         {% else %}<span class="muted">Fast tid</span>{% endif %}
         {% if c.utpost_code == "yes" %}<span class="badge utpost" title="Dager med utpostkode holdes utenfor SF-planleggingen">utpost</span>{% endif %}
       </td>
       <td>
         {% if c.kind == "vanlig" %}{{ c.start }}–{{ c.end }}
-          {% if c.deviation %}<div class="small vk-dev">turnus: {{ c.legend[0] }}–{{ c.legend[1] }}</div>{% endif %}
+          {% if c.deviation %}<span class="small vk-dev" title="Turnusen sier {{ c.legend[0] }}–{{ c.legend[1] }}">≠ turnus</span>{% endif %}
         {% elif c.kind == "egen_tid" %}<a class="small" href="/import/ukjente">angis per vakt</a>
-        {% elif c.kind == "permisjon" %}<span class="small muted">borte · delvis: <a href="/import/ukjente">angis per vakt</a></span>
-        {% elif c.kind == "fravaer" %}<span class="small muted">borte hele dagen</span>
         {% else %}<span class="muted">–</span>{% endif %}
       </td>
       <td>{% if c.kind == "vanlig" %}{{ category_labels.get(c.category, c.category) }}{% else %}<span class="muted">–</span>{% endif %}</td>
-      <td>{% if c.kind in ("permisjon", "fravaer") %}<span class="muted" title="Telles ikke – appen lagrer ikke hvem som har fravær eller permisjon">–</span>
-          {% elif c.used %}{{ c.used }}{% else %}<span class="muted">0</span>{% endif %}</td>
-      <td class="small">
-        {{ c.comment or "" }}
-        <div class="muted">{{ c.source_label }}{% if c.edited and c.source != "manuell" %} · endret her{% endif %}
-          {% if not c.reviewed %} · <span class="badge draft">ikke bekreftet</span>{% endif %}</div>
-      </td>
-      <td class="vk-actions">
-        <button class="btn secondary small vk-edit" type="button" data-code="{{ c.code }}">Endre</button>
-        <form method="post" action="/admin/vaktkoder/fjern" class="inline vk-delete">
-          <input type="hidden" name="code" value="{{ c.code }}">
-          <button class="btn secondary small danger" type="submit">Fjern</button>
-        </form>
-      </td>
+      <td>{% if c.used %}{{ c.used }}{% else %}<span class="muted">0</span>{% endif %}</td>
+      {{ note_cell(c) }}
+      {{ actions_cell(c) }}
     </tr>
   {% endfor %}
   </tbody>
@@ -148,6 +157,37 @@ endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en
 tid angitt per vakt planlegges som «MAN». {% endif %}En kode som ender på <code>*</code> (betalt lunsj) regnes som samme vakt
 uten stjernen, og <code>M</code> (overtid) leses aldri som en vakt.
 {% if not_in_turnus %}Ikke beskrevet i nyeste turnus: {{ not_in_turnus|join(", ") }}.{% endif %}</p>
+
+{# ------------------------------------------------- leave and absence (D125) #}
+<div class="vk-leave-grid">
+  {% for kind, title, help in [
+      ("permisjon", "Permisjonskoder", "Alene (f.eks. «PLB»): borte hele vakten. I parentes etter en vakt (f.eks. «A (PLB)»): delvis permisjon – tiden angis under Vakter uten tid."),
+      ("fravaer", "Fraværskoder", "Alltid alene (f.eks. «SE»): borte hele dagen.")] %}
+    {% set rows = codes|selectattr("kind", "equalto", kind)|list %}
+    <section>
+      <div class="vk-toolbar">
+        <h2 class="vk-h">{{ title }} <span class="muted small">({{ rows|length }})</span></h2>
+        <span class="uk-spacer"></span>
+        <button class="btn secondary small vk-new" type="button" data-kind="{{ kind }}">+ Ny {{ "permisjonskode" if kind == "permisjon" else "fraværskode" }}</button>
+      </div>
+      <p class="muted small vk-leave-help">{{ help }} Appen lagrer ikke hvilken kode det var.</p>
+      <div class="tablewrap"><table class="vk-table">
+        <thead><tr><th style="width:5rem">Kode</th><th>Merknad</th><th style="width:7rem">Kilde</th><th style="width:8.5rem"></th></tr></thead>
+        <tbody>
+        {% for c in rows %}
+          <tr class="vk-row kind-{{ c.kind }}" {{ data_attrs(c) }}>
+            <td><strong class="vk-codecell">{{ c.code }}</strong></td>
+            {{ note_cell(c, hide_standard=true) }}
+            {{ actions_cell(c) }}
+          </tr>
+        {% else %}
+          <tr><td colspan="4" class="muted">Ingen koder ennå.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </section>
+  {% endfor %}
+</div>
 
 {% if deleted %}
 <details class="vk-deleted">
@@ -288,7 +328,7 @@ settes under <a href="/admin/regler">Planregler</a>.</p>
     chip.addEventListener("click", function () {
       chips.forEach(function (c) { c.classList.toggle("active", c === chip); c.setAttribute("aria-pressed", c === chip); });
       var key = chip.dataset.filter;
-      document.querySelectorAll(".vk-row").forEach(function (row) {
+      document.querySelectorAll(".vk-main .vk-row").forEach(function (row) {
         row.hidden = !(key === "alle" || row.dataset.kind === key ||
                        (key === "utpost" && row.dataset.utpost === "yes" && row.dataset.kind === "vanlig"));
       });

@@ -595,6 +595,15 @@ form.inline { display: inline; margin: 0; }
 .vk-filter.active span { color: rgba(255, 255, 255, 0.8); }
 .vk-codecell { font-size: 1.02rem; }
 .vk-table td { vertical-align: middle; }
+/* One line per code (R23): compact cells, comments cut off with … (whole on hover). */
+.vk-table th, .vk-table td { padding: 0.28rem 0.55rem; white-space: nowrap; }
+.vk-table td.vk-note { max-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.vk-table .btn.small { padding: 0.12rem 0.55rem; font-size: 0.82rem; }
+.vk-table .badge { padding-top: 0.05rem; padding-bottom: 0.05rem; }
+.vk-h { margin: 1.2rem 0 0.2rem; font-size: 1.15rem; }
+.vk-toolbar .vk-h { margin: 0; }
+.vk-leave-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(30rem, 1fr)); gap: 0 1.4rem; margin-top: 0.6rem; }
+.vk-leave-help { margin: 0 0 0.4rem; }
 .vk-actions { white-space: nowrap; text-align: right; }
 .vk-row.kind-ignoreres td {
   background: repeating-linear-gradient(135deg, var(--surface-2) 0 6px, var(--surface) 6px 12px);
