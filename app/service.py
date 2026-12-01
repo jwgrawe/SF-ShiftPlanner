@@ -805,14 +805,7 @@ def build_import_model(conn: sqlite3.Connection, today: dt.date) -> dict:
                FROM roster_pending p JOIN employees e ON e.employee_id = p.employee_id
                WHERE p.date >= ? ORDER BY p.date, e.display_name""", (today.isoformat(),))
     ]
-    manual = [
-        {**dict(r), "date": dt.date.fromisoformat(r["export_date"])}
-        for r in conn.execute(
-            """SELECT m.*, e.display_name FROM manual_shift_times m
-               JOIN employees e ON e.employee_id = m.employee_id
-               WHERE m.export_date >= ? ORDER BY m.export_date, e.display_name""",
-            (today.isoformat(),))
-    ]
+    manual = [t for t in saved_times(conn, today) if t["status"] == "brukt"]
     return {"weeks": weeks, "files": files, "log": log, "pending": pending, "manual": manual,
             "findings": import_findings(conn),
             "built_at": get_setting(conn, "roster_built_at", "")}
@@ -835,10 +828,45 @@ def positions_model(conn: sqlite3.Connection) -> list[dict]:
 # --------------------------------------------------------------------------
 # Unknown shift codes (D95/D101): occurrences a manager gives times by hand
 
+def saved_times(conn: sqlite3.Connection, first: dt.date) -> list[dict]:
+    """Times managers entered (D95), each with what became of it (R25):
+    «brukt» – the shift is planned with it; «erstattet» – the cell changed
+    in a newer export, so the shift waits for a time again; «ubrukt» – the
+    cell no longer needs a time (another code, a roster change, gone)."""
+    open_cells = {(r["employee_id"], r["date"]) for r in conn.execute(
+        "SELECT employee_id, date FROM roster_pending WHERE fixable = 1")}
+    out = []
+    for r in conn.execute("SELECT * FROM manual_shift_times WHERE export_date >= ? ORDER BY export_date",
+                          (first.isoformat(),)):
+        day = dt.date.fromisoformat(r["export_date"])
+        used = conn.execute(
+            "SELECT 1 FROM roster WHERE employee_id = ? AND shift_code = 'MAN' AND raw = ? "
+            "AND date IN (?, ?)", (r["employee_id"], r["raw"], day.isoformat(),
+                                   (day - dt.timedelta(days=1)).isoformat())).fetchone()
+        status = ("brukt" if used else
+                  "erstattet" if (r["employee_id"], r["export_date"]) in open_cells else "ubrukt")
+        out.append({**dict(r), "date": day, "status": status})
+    return out
+
+
+def missing_times(conn: sqlite3.Connection, today: dt.date, first: dt.date | None = None,
+                  last: dt.date | None = None) -> dict:
+    """Shifts held until a manager enters their time (DX/AX, partial leave),
+    the one count every page uses (R25): {"upcoming": from today on,
+    "earlier": before today} – within first..last when given."""
+    where, params = "fixable = 1", []
+    if first:
+        where += " AND date >= ?"; params.append(first.isoformat())
+    if last:
+        where += " AND date <= ?"; params.append(last.isoformat())
+    row = conn.execute(
+        f"SELECT SUM(date >= ?) AS upcoming, SUM(date < ?) AS earlier FROM roster_pending WHERE {where}",
+        [today.isoformat(), today.isoformat(), *params]).fetchone()
+    return {"upcoming": row["upcoming"] or 0, "earlier": row["earlier"] or 0}
+
+
 def unknown_shift_count(conn: sqlite3.Connection, today: dt.date) -> int:
-    return conn.execute(
-        "SELECT COUNT(*) FROM roster_pending WHERE fixable = 1 AND date >= ?",
-        (today.isoformat(),)).fetchone()[0]
+    return missing_times(conn, today)["upcoming"]
 
 
 def unknown_shifts_model(conn: sqlite3.Connection, today: dt.date, show_past: bool = False) -> dict:
@@ -865,18 +893,22 @@ def unknown_shifts_model(conn: sqlite3.Connection, today: dt.date, show_past: bo
             }
         return people[eid]
 
+    saved = saved_times(conn, first)
+    replaced = {(t["employee_id"], t["export_date"]): t for t in saved if t["status"] == "erstattet"}
     for r in conn.execute(
             "SELECT * FROM roster_pending WHERE fixable = 1 AND date >= ? ORDER BY date",
             (first.isoformat(),)):
         person(r["employee_id"])["items"].append(
             {"date": dt.date.fromisoformat(r["date"]), "raw": r["raw"], "done": False,
-             "start": "", "end": "", "reason": r["reason"]})
-    for r in conn.execute(
-            "SELECT * FROM manual_shift_times WHERE export_date >= ? ORDER BY export_date",
-            (first.isoformat(),)):
-        person(r["employee_id"])["items"].append(
-            {"date": dt.date.fromisoformat(r["export_date"]), "raw": r["raw"], "done": True,
-             "start": r["start"], "end": r["end"], "reason": ""})
+             "start": "", "end": "", "reason": r["reason"],
+             "previous": replaced.get((r["employee_id"], r["date"]))})
+    # Only times the plan actually uses count as done (R25): one that no
+    # longer fits its cell is never shown as if it still applied.
+    for t in saved:
+        if t["status"] == "brukt":
+            person(t["employee_id"])["items"].append(
+                {"date": t["date"], "raw": t["raw"], "done": True,
+                 "start": t["start"], "end": t["end"], "reason": "", "previous": None})
 
     def week_strip(eid: str, day: dt.date) -> list[dict]:
         monday = day - dt.timedelta(days=day.weekday())

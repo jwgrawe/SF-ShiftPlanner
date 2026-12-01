@@ -49,7 +49,8 @@ def call(method, path, cookies=None, headers=None, body=b"", client=("127.0.0.1"
         c = SimpleCookie()
         c.load(raw)
         jar.update({k: m.value for k, m in c.items()})
-    text = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body").decode()
+    text = b"".join(m.get("body", b"") for m in messages
+                    if m["type"] == "http.response.body").decode("utf-8", errors="replace")   # .xlsx too
     return start["status"], out_headers, text, jar
 
 

@@ -30,12 +30,7 @@ from app import absences as absences_mod
 from app import applog, auth, checks, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
 from app.hr_export import Rejected
 
-try:
-    TZ = ZoneInfo("Europe/Oslo")
-except ZoneInfoNotFoundError:
-    # Windows has no system tz database; without the `tzdata` package fall
-    # back to the machine's local clock (which on-site is Oslo time anyway).
-    TZ = None
+TZ = domain.TZ
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 # Browsers cache /static/app.css heuristically (it is served without a
@@ -257,7 +252,7 @@ def get_conn(refresh: bool = False):
 
 
 def local_now() -> dt.datetime:
-    return dt.datetime.now(TZ).replace(tzinfo=None)
+    return domain.local_now()
 
 
 def resolve_now(date: str | None, time: str | None) -> dt.datetime:
@@ -335,9 +330,10 @@ def plan_week(request: Request, start: str):
     conn = get_conn()
     try:
         model = service.build_week_model(conn, monday)
-        model["missing_times"] = conn.execute(
-            "SELECT COUNT(*) FROM roster_pending WHERE fixable = 1 AND date BETWEEN ? AND ?",
-            (monday.isoformat(), (monday + dt.timedelta(days=6)).isoformat())).fetchone()[0]
+        # The same count as the menu and «Vakter uten tid» (R25): from today on;
+        # earlier days of the week are mentioned apart, with their own link.
+        model["missing"] = service.missing_times(conn, domain.operational_today(), monday,
+                                                 monday + dt.timedelta(days=6))
     finally:
         conn.close()
     return TEMPLATES.TemplateResponse(request, "plan_week.html", model)
@@ -377,6 +373,7 @@ def plan_day(request: Request, date: str, visning: str | None = None,
     model["next_date"] = (plan_date + dt.timedelta(days=1)).isoformat()
     model["visning"] = visning
     model["is_today"] = plan_date == domain.operational_day(local_now())
+    model["today_date"] = domain.operational_day(local_now())
     model["feil"] = feil
     return TEMPLATES.TemplateResponse(request, "plan_day.html", model)
 

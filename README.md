@@ -136,6 +136,22 @@ Tips for the hospital PC:
   folder) reloads the seed CSVs; `python scripts/make_demo_data.py` rebuilds
   the demo week.
 
+## Checking that everything works
+
+After a `git pull`, you can run the app's own checks (about 15 seconds,
+no data touched – they use temporary copies):
+
+```
+python -m unittest discover -s tests
+```
+
+The last line should say **OK**. Among the ~160 checks: every page opens in
+demo and real mode with a realistic mix of data (`tests/test_pages.py`),
+and every place that counts shifts waiting for a time – menu, «I dag», the
+week plan, Datagrunnlag and «Vakter uten tid» – gives the same number
+(`tests/test_consistency.py`). If it says FAILED, don't use the new version;
+send the output to whoever maintains the app.
+
 ## Start here
 
 | Document | Contents |

@@ -10,6 +10,14 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
+try:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    TZ = ZoneInfo("Europe/Oslo")
+except (ImportError, Exception):  # noqa: BLE001 - Windows without tzdata
+    # Windows has no system tz database; without the `tzdata` package fall
+    # back to the machine's local clock (which on-site is Oslo time anyway).
+    TZ = None
+
 OPERATIONAL_DAY_START = dt.time(7, 0)
 
 
@@ -87,6 +95,17 @@ def operational_day(now: dt.datetime) -> dt.date:
     if now.time() < OPERATIONAL_DAY_START:
         return now.date() - dt.timedelta(days=1)
     return now.date()
+
+
+def local_now() -> dt.datetime:
+    """Oslo wall-clock time, naive. The one clock pages and imports share."""
+    return dt.datetime.now(TZ).replace(tzinfo=None)
+
+
+def operational_today() -> dt.date:
+    """«Today» everywhere in the app: the operational day, which runs until
+    the morning shift starts – so a night shift still belongs to yesterday."""
+    return operational_day(local_now())
 
 
 @dataclass(frozen=True)

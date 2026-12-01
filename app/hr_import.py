@@ -1034,7 +1034,7 @@ def display_names(conn: sqlite3.Connection) -> None:
 
 def rebuild(conn: sqlite3.Connection, today: dt.date | None = None) -> None:
     """Everything derived from the stored files, recomputed in one transaction."""
-    today = today or dt.date.today()
+    today = today or domain.operational_today()
     cutoff = today - dt.timedelta(days=retention_days(conn))
     with conn:
         _supersede(conn, cutoff)
@@ -1071,7 +1071,7 @@ def rebuild(conn: sqlite3.Connection, today: dt.date | None = None) -> None:
 def purge(conn: sqlite3.Connection, today: dt.date | None = None) -> int:
     """Delete what is older than the retention period (D94): roster imports,
     raw files, plans, absences and notices. Returns rows of files removed."""
-    today = today or dt.date.today()
+    today = today or domain.operational_today()
     cutoff = (today - dt.timedelta(days=retention_days(conn))).isoformat()
     with conn:
         old = list(conn.execute(
@@ -1114,7 +1114,7 @@ def refresh(conn: sqlite3.Connection, force: bool = False, inbox: Path | None = 
         return []
     try:
         _last_scan = time.time()
-        today = dt.date.today()
+        today = domain.operational_today()
         try:
             messages = scan_inbox(conn, inbox)
             purged = 0

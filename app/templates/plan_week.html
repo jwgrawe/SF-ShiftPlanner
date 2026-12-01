@@ -2,9 +2,14 @@
 {% block title %}Uke {{ iso_week }} – SF-Planlegger{% endblock %}
 {% block content %}
 <h1>Uke {{ iso_week }} <span class="muted" style="font-size:1rem">{{ monday.strftime("%d.%m.%Y") }} –</span></h1>
-{% if missing_times %}
-  <div class="note"><strong>{{ missing_times }} vakt{{ "er" if missing_times != 1 }} denne uken mangler tid</strong>
-    (DX/AX eller delvis permisjon) og holdes utenfor planen. <a class="btn small" href="/import/ukjente">Angi tid</a></div>
+{% if missing.upcoming %}
+  <div class="note"><strong>{{ missing.upcoming }} vakt{{ "er" if missing.upcoming != 1 }} denne uken mangler tid</strong>
+    (DX/AX eller delvis permisjon) og holdes utenfor planen. <a class="btn small" href="/import/ukjente">Angi tid</a>
+    {% if missing.earlier %}<span class="small">Også {{ missing.earlier }} tidligere i uken –
+      <a href="/import/ukjente?tidligere=1">vis dem</a>.</span>{% endif %}</div>
+{% elif missing.earlier %}
+  <p class="muted small">{{ missing.earlier }} vakt{{ "er" if missing.earlier != 1 }} tidligere i uken fikk aldri tid
+    (DX/AX eller delvis permisjon) – <a href="/import/ukjente?tidligere=1">vis dem</a>.</p>
 {% endif %}
 <p>
   <a href="/plan/uke?start={{ prev_monday }}">&larr; forrige uke</a> ·
