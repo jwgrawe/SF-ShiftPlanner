@@ -51,7 +51,7 @@ trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vakt
           {% if item.relative %}<span class="muted small">{{ item.relative }}</span>{% endif %}
           <div><code class="uk-code">{{ item.raw }}</code></div>
           {% if item.usual and not item.done %}
-            <div class="small muted">Delvis permisjon · vanlig tid {{ item.usual[0] }}–{{ item.usual[1] }}
+            <div class="small muted">Delvis permisjon · vanlig tid <span style="white-space:nowrap">{{ item.usual[0] }}–{{ item.usual[1] }}</span>
               <button type="button" class="linklike uk-usual" data-start="{{ item.usual[0] }}"
                       data-end="{{ item.usual[1] }}">fyll inn og juster</button></div>
           {% endif %}
@@ -79,7 +79,7 @@ trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vakt
           </div>
           <div class="uk-ruler" aria-hidden="true" title="Dra for å velge tid">
             <div class="uk-track">{% for h in range(48) %}<span data-slot="{{ h }}"{% if h % 2 == 0 %} class="hour"{% endif %}></span>{% endfor %}</div>
-            <div class="uk-ticks">{% for h in range(0, 25, 3) %}<span style="left: {{ h / 24 * 100 }}%">{{ "%02d"|format(h) }}</span>{% endfor %}</div>
+            <div class="uk-ticks">{% for h in range(0, 25) %}<span style="left: {{ h / 24 * 100 }}%"{% if h % 6 == 0 %} class="major"{% endif %}>{{ "%02d"|format(h) }}</span>{% endfor %}</div>
           </div>
         </div>
 

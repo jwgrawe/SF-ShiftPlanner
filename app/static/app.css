@@ -388,7 +388,7 @@ details.logpanel[open] > summary { color: var(--ink); }
 }
 .uk-name { font-size: 1.05rem; margin-right: 0.3rem; }
 .uk-row {
-  display: grid; grid-template-columns: 9.5rem minmax(19rem, auto) 1fr 8rem; gap: 0.6rem 1rem;
+  display: grid; grid-template-columns: 9rem auto minmax(30rem, 1fr) 7rem; gap: 0.6rem 1rem;
   align-items: center; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line);
 }
 .uk-row.done { background: color-mix(in srgb, var(--ok-bg) 35%, var(--surface)); }
@@ -397,7 +397,7 @@ details.logpanel[open] > summary { color: var(--ink); }
 .uk-row.done .uk-code { color: var(--ink-soft); }
 .uk-week { display: flex; gap: 0.2rem; }
 .uk-wd {
-  display: inline-flex; flex-direction: column; align-items: center; width: 2.9rem;
+  display: inline-flex; flex-direction: column; align-items: center; width: 2.7rem;
   border: 1px solid var(--line); border-radius: 5px; padding: 0.1rem 0; font-size: 0.72rem;
   background: var(--surface);
 }
@@ -410,7 +410,8 @@ details.logpanel[open] > summary { color: var(--ink); }
 .uk-inputs { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
 .uk-hint { margin-left: 0.4rem; }
 .uk-inputs input.clock { width: 4.6rem; font: inherit; padding: 0.3rem 0.4rem; text-align: center; }
-.uk-ruler { position: relative; margin-top: 0.45rem; max-width: 30rem; user-select: none; touch-action: none; }
+/* Every whole hour labelled (R24); 00/06/12/18/24 a little darker to find your way. */
+.uk-ruler { position: relative; margin-top: 0.45rem; max-width: 44rem; user-select: none; touch-action: none; }
 .uk-track {
   display: grid; grid-template-columns: repeat(48, 1fr); height: 1.3rem; cursor: crosshair;
   border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--surface);
@@ -419,7 +420,9 @@ details.logpanel[open] > summary { color: var(--ink); }
 .uk-track span.hour { border-left-color: var(--line); }
 .uk-track span:nth-child(-n+12), .uk-track span:nth-child(n+45) { background: var(--surface-2); }
 .uk-track span.on { background: var(--accent); border-left-color: var(--accent); }
-.uk-ticks { position: relative; height: 0.95rem; font-size: 0.68rem; color: var(--ink-faint); }
+.uk-ticks { position: relative; height: 0.95rem; font-size: 0.66rem; color: var(--ink-faint);
+  font-variant-numeric: tabular-nums; }
+.uk-ticks span.major { color: var(--ink-soft); font-weight: 700; }
 .uk-ticks span { position: absolute; transform: translateX(-50%); top: 0.05rem; }
 .uk-ticks span:first-child { transform: none; }
 .uk-ticks span:last-child { transform: translateX(-100%); }
