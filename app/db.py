@@ -290,6 +290,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
     # function (DK/DKK → DK/ansvarsvakt) live in data, not in code.
     _ensure_column(conn, "functions", "fill_priority", "INTEGER")
     _ensure_column(conn, "functions", "lead_codes", "TEXT")
+    # Rows the printed plan tints (R26: uren sone and kontrollsone, as on the old plan).
+    _ensure_column(conn, "functions", "highlight", "TEXT")
     for table in ("rotation_rules", "planner_settings"):
         _ensure_column(conn, table, "edited", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "plan_days", "manually_edited", "INTEGER NOT NULL DEFAULT 0")

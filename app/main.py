@@ -17,7 +17,7 @@ import json
 import os
 import sqlite3
 import time as time_module
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -341,8 +341,8 @@ def plan_week(request: Request, start: str):
 
 @app.get("/plan/utskrift", response_class=HTMLResponse)
 def plan_print(request: Request, fra: str | None = None, dager: int = 1, skriv: int = 0,
-               tilbake: str | None = None):
-    """The daily plan on A4 to hang up (D123): one sheet per day."""
+               tilbake: str | None = None, ark: str = "a3"):
+    """The daily plan to hang up (D123/D134): one landscape sheet per day, A3 or A4."""
     try:
         first = dt.date.fromisoformat(fra) if fra else domain.operational_day(local_now())
     except ValueError:
@@ -352,9 +352,13 @@ def plan_print(request: Request, fra: str | None = None, dager: int = 1, skriv: 
         sheets = printout.sheets(conn, first, dager)
     finally:
         conn.close()
+    paper = "a4" if ark == "a4" else "a3"
+    back = _safe_next(tilbake or f"/plan/dag?date={first}")
+    links = {k: "/plan/utskrift?" + urlencode({"fra": first.isoformat(), "dager": dager, "ark": k, "tilbake": back})
+             for k in ("a3", "a4")}
     return TEMPLATES.TemplateResponse(request, "print.html", {
         "sheets": sheets, "printed_at": local_now(), "autoprint": bool(skriv),
-        "back": _safe_next(tilbake or f"/plan/dag?date={first}")})
+        "paper": paper, "paper_links": links, "back": back})
 
 
 @app.get("/plan/dag", response_class=HTMLResponse)

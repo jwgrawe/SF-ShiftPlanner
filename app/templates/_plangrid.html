@@ -1,0 +1,55 @@
+{# The day as a grid (D134): shift groups across, split at their rotation time;
+   the department's rows down. Shared by the printout and the plan editor, so
+   they look the same. `g` is plangrid.build(). Public content only. #}
+{% macro grid(g) %}
+<table class="pg">
+  <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
+  <thead>
+    <tr class="pg-groups"><th></th>
+      {% for c in g.columns %}{% if loop.first or c.category != g.columns[loop.index0 - 1].category %}
+        <th colspan="{{ g.columns|selectattr('category', 'equalto', c.category)|list|length }}" class="pg-group">{{ c.group }}</th>
+      {% endif %}{% endfor %}</tr>
+    <tr class="pg-halves"><th></th>
+      {% for c in g.columns %}<th class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.span }}</th>{% endfor %}</tr>
+  </thead>
+  {% for zone in g.zones %}
+  <tbody class="pg-zone {{ zone.zone_id }}">
+    <tr class="pg-zonehead"><th colspan="{{ g.columns|length + 1 }}">{{ zone.name }}</th></tr>
+    {% for row in zone.rows %}
+    <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% endif %}">
+      <th class="pg-label">{{ row.label }}</th>
+      {% for c in g.columns %}
+        {% set people = row.cells[c.key] %}
+        <td class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">
+          {% for p in people %}<div class="pg-p{% if p.ansvar %} pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}</small></div>{% endfor %}
+          {% if not people and row.behov[c.key] %}<div class="pg-behov">etter behov</div>{% endif %}
+        </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+  {% endfor %}
+</table>
+{% endmacro %}
+
+{# Beside the grid: the ansvarsvakt through the day, nights/weekend crew, utposter. #}
+{% macro side(g) %}
+  {% if g.ansvar %}
+  <section class="pg-box pg-ansvarbox"><h2>Ansvarsvakt</h2>
+    <ul>{% for a in g.ansvar %}<li><b>{{ a.name }}</b> <small>{{ a.span }}</small></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if g.crew %}
+  <section class="pg-box"><h2>{% if g.columns %}Nattevakt{% else %}På jobb i dag{% endif %} <span>fordeles etter behov</span></h2>
+    <ul class="pg-crew">{% for p in g.crew %}<li class="{% if p.ansvar %}pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}{% if g.columns and p.category != "Nattevakt" %} · {{ p.category }}{% endif %}</small></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if g.utpost %}
+  <section class="pg-box"><h2>Utposter</h2>
+    <ul>{% for p in g.utpost %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if g.day_info %}
+  <section class="dayinfo"><h2>Diverse info</h2><p>{{ g.day_info }}</p></section>
+  {% endif %}
+{% endmacro %}

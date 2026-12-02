@@ -1,12 +1,18 @@
 {% extends "base.html" %}
+{% from "_plangrid.html" import grid, side %}
 {% block title %}Utskrift – SF-Planlegger{% endblock %}
-{% block body_class %}printpage{% endblock %}
+{% block body_class %}printpage sheet-{{ paper }}{% endblock %}
 {% block header %}{% endblock %}
 {% block content %}
+<style>@media print { @page { size: {{ "A4" if paper == "a4" else "A3" }} landscape; margin: 0; } }</style>
 <div class="print-toolbar">
   <button class="btn" type="button" onclick="window.print()">Skriv ut</button>
   <a class="btn secondary" href="{{ back }}">Tilbake</a>
-  <span class="muted small">{{ sheets|length }} side{% if sheets|length != 1 %}r{% endif %} · A4 stående.
+  <span class="seg">
+    <a class="btn{% if paper == 'a4' %} secondary{% endif %}" href="{{ paper_links.a3 }}">A3</a>
+    <a class="btn{% if paper != 'a4' %} secondary{% endif %}" href="{{ paper_links.a4 }}">A4</a>
+  </span>
+  <span class="muted small">{{ sheets|length }} side{% if sheets|length != 1 %}r{% endif %} · {{ "A4" if paper == "a4" else "A3" }} liggende.
     Velg «Skriv ut» – eller «Lagre som PDF» i utskriftsvinduet.</span>
 </div>
 
@@ -18,70 +24,43 @@
 <section class="sheet"><div class="sheet-body">
   <div class="p-top">
     <h1>Fordeling, SF</h1>
-    <span class="p-date">{{ sheet.weekday }} {{ sheet.date.strftime("%d.%m.%Y") }}</span>
+    {% if sheet.has_plan and not sheet.published %}<span class="sheet-draft">UTKAST – ikke publisert</span>{% endif %}
+    <span class="p-date">{{ sheet.weekday }} {{ sheet.date.strftime("%d.%m.%Y") }}{% if sheet.weekend %} <small>helg/helligdag</small>{% endif %}</span>
   </div>
-  <div class="p-daylabel">{% if sheet.weekend %}Helg/helligdag · {% endif %}Hele dagen
-    {% if sheet.has_plan and not sheet.published %}<span class="sheet-draft">UTKAST – ikke publisert</span>{% endif %}</div>
 
   {% if not sheet.has_plan and not sheet.crew %}
     <p class="sheet-empty">Ingen plan for denne dagen ennå.</p>
   {% endif %}
 
-  {% for shift in sheet.shifts %}
-    <section class="p-shift">
-      <h2 class="p-shifthead">{{ shift.label }} <span>{{ shift.span }}</span>
-        {% if shift.rotation %}<span class="p-rot">rullering kl. {{ shift.rotation }}</span>{% endif %}</h2>
-      <div class="p-zones" style="grid-template-columns: repeat({{ sheet.columns }}, minmax(0, 1fr))">
-        {% for zone in shift.zones %}
-          {% if not zone.functions %}<div></div>{% else %}
-          <section class="zone {{ zone.zone_id }}">
-            <header>{{ zone.name }}</header>
-            <div class="fngroup">
-              {% for fn in zone.functions %}
-                <div class="fnname">{{ fn.name }}</div>
-                <ul class="people">
-                  {% for p in fn.people %}
-                    <li><span class="pname">{{ p.name }}{% if p.note %} <small>{{ p.note }}</small>{% endif %}</span>
-                      <span class="chips">{% for m in p.moves %}<span class="nextchip {{ m.zone_id }}" title="{{ m.zone_name }}">→ {{ m.short_name }}{% if m.at %} kl. {{ m.at }}{% endif %}</span>{% endfor %}</span></li>
-                  {% endfor %}
-                </ul>
-              {% endfor %}
-            </div>
-          </section>
-          {% endif %}
-        {% endfor %}
-      </div>
-    </section>
-  {% endfor %}
+  <div class="p-layout{% if not sheet.columns %} p-nogrid{% endif %}">
+    {% if sheet.columns %}<div class="p-main">{{ grid(sheet) }}</div>{% endif %}
+    <aside class="p-side">{{ side(sheet) }}</aside>
+  </div>
 
-  {% if sheet.crew %}
-    <section class="zone ren p-crew">
-      <header>På jobb i dag <span class="adhoc-tag">fordeles ad hoc</span></header>
-      <div class="fngroup"><ul class="people">
-        {% for p in sheet.crew %}<li><span class="pname">{{ p.name }}</span><span class="nextchip none">{{ p.span }}</span></li>{% endfor %}
-      </ul></div>
-    </section>
-  {% endif %}
-
-  {% if sheet.day_info %}
-    <section class="dayinfo"><h2>Diverse info</h2><p>{{ sheet.day_info }}</p></section>
-  {% endif %}
-
-  <footer class="sheet-foot">Skrevet ut {{ printed_at.strftime("%d.%m.%Y kl. %H:%M") }}. Planen kan endres etter utskrift – spør leder ved tvil.</footer>
+  <footer class="sheet-foot"><span class="pg-ansvar"><b>Rødt navn</b></span> = ansvarsvakt.
+    Skrevet ut {{ printed_at.strftime("%d.%m.%Y kl. %H:%M") }}. Planen kan endres etter utskrift – spør leder ved tvil.</footer>
 </div></section>
 {% endfor %}
 
 <script>
-  // Each day on one A4: a sheet whose content is too tall is scaled down just
-  // enough to fit (not below 60 %, to stay readable on the wall).
+  // Each day fills its sheet: content too large is scaled down just enough to
+  // fit (not below 55 %), a sparse day is scaled up (to 140 %) so it reads
+  // from a distance on the wall.
+  // (A transform, not CSS zoom: Chrome leaves zoom out when it prints.)
   function fitSheets() {
     document.querySelectorAll(".sheet").forEach(function (sheet) {
       var body = sheet.querySelector(".sheet-body");
-      body.style.zoom = 1;
       var style = getComputedStyle(sheet);
-      var room = sheet.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      var need = body.scrollHeight;
-      body.style.zoom = need > room ? Math.max(0.6, (room - 4) / need) : 1;
+      var room = sheet.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - 4;
+      function fits(z) {
+        body.style.transformOrigin = "0 0";
+        body.style.transform = "scale(" + z + ")";
+        body.style.width = (100 / z) + "%";        // laid out wider/narrower, scaled to the page width
+        return body.scrollHeight * z <= room;
+      }
+      var z = 1.4;
+      while (z > 0.55 && !fits(z)) z = Math.round((z - 0.05) * 100) / 100;
+      fits(z);
     });
   }
   window.addEventListener("load", function () {

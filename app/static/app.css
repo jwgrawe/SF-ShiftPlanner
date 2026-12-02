@@ -725,7 +725,7 @@ details.av-fixed > summary { cursor: pointer; color: var(--ink-soft); font-weigh
 .login-box h1 { margin-top: 0; }
 .login-box ol { padding-left: 1.2rem; }
 
-/* ------------------------------------------------------- the printed plan (D123) */
+/* ------------------------------------------------- the printed plan (D123/D134) */
 body.printpage { background: #e9eef1; }
 body.printpage main { max-width: none; padding: 0; }
 .print-empty { max-width: 40rem; margin: 2rem auto; }
@@ -733,67 +733,80 @@ body.printpage main { max-width: none; padding: 0; }
   display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;
   padding: 0.6rem 1rem; background: var(--surface); border-bottom: 1px solid var(--line);
 }
+.print-toolbar .seg { display: inline-flex; gap: 0.25rem; }
+/* One landscape sheet per day: A3 (the wall), or A4. */
 .sheet {
-  width: 210mm; height: 297mm; margin: 1rem auto; padding: 10mm 11mm; box-sizing: border-box; overflow: hidden;
+  width: 420mm; height: 297mm; margin: 1rem auto; padding: 9mm 10mm; box-sizing: border-box; overflow: hidden;
   background: #fff; color: #111; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
-  font-size: 10.5pt; line-height: 1.25;
+  font-size: 10.5pt; line-height: 1.22;
 }
-/* Laid out like the board in its light theme (D69/D123); sizes in pt for paper. */
-.sheet .p-top { display: flex; justify-content: space-between; align-items: baseline; gap: 4mm; }
-.sheet .p-top h1 { margin: 0; font-size: 20pt; color: #0d161b; }
-.sheet .p-date { font-size: 17pt; font-weight: 700; color: #0d161b; }
-.sheet .p-daylabel { color: #5a6b74; font-size: 10pt; margin: 0.5mm 0 2.5mm; display: flex; align-items: center; gap: 3mm; }
+.sheet-a4 .sheet { width: 297mm; height: 210mm; padding: 6mm 7mm; }
+.sheet .p-top { display: flex; align-items: baseline; gap: 5mm; margin-bottom: 3mm;
+  border-bottom: 2pt solid #0d161b; padding-bottom: 1.5mm; }
+.sheet .p-top h1 { margin: 0; font-size: 22pt; color: #0d161b; }
+.sheet .p-date { margin-left: auto; font-size: 20pt; font-weight: 700; color: #0d161b; }
+.sheet .p-date small { font-size: 12pt; font-weight: 600; color: #5a6b74; }
 .sheet-draft { border: 1.5pt solid #8c3a2a; color: #8c3a2a; font-weight: 800; padding: 0.5mm 2.5mm;
-  font-size: 10pt; letter-spacing: 0.04em; border-radius: 3pt; }
+  font-size: 11pt; letter-spacing: 0.04em; border-radius: 3pt; align-self: center; }
 .sheet-empty { font-size: 14pt; margin: 2rem 0; }
-.p-shift { margin: 0 0 2.5mm; }
-.p-shifthead { margin: 0 0 1.2mm; font-size: 12.5pt; color: #0d161b; border-bottom: 1.5pt solid #0d161b;
-  padding-bottom: 0.6mm; display: flex; align-items: baseline; gap: 2.5mm; break-after: avoid; }
-.p-shifthead span { font-weight: 600; color: #5a6b74; font-size: 11pt; }
-.p-shifthead .p-rot { margin-left: auto; font-size: 9.5pt; }
-.p-zones { display: grid; gap: 3mm; align-items: start; }
-.sheet .zone { break-inside: avoid; page-break-inside: avoid;
-  border-radius: 4pt; overflow: hidden; margin: 0; background: #fff; border: 0.75pt solid #cfd9de; }
-.sheet .zone > header { padding: 0.8mm 2.5mm; font-size: 10.5pt; font-weight: 700; color: #fff;
-  display: flex; justify-content: space-between; align-items: center; }
-.sheet .zone.uren > header { background: var(--z-uren); }
-.sheet .zone.ren > header { background: var(--z-ren); }
-.sheet .zone.steril > header { background: var(--z-steril); }
-.sheet .zone.utpost > header { background: var(--z-utpost); }
-.sheet .zone.adhoc > header { background: var(--z-adhoc); }
-.sheet .fngroup { padding: 0 2.5mm 0.8mm; }
-.sheet .fnname { font-size: 8pt; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #0d161b;
-  margin: 1.4mm 0 0.3mm; padding-bottom: 0.4mm; border-bottom: 1pt solid #aebec6; }
-.sheet ul.people { list-style: none; margin: 0; padding: 0; }
-.sheet ul.people li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5mm 2mm;
-  padding: 0.55mm 0; font-size: 10pt; border-bottom: 0.5pt solid #e4eaed; color: #17242b; }
-.sheet ul.people li:last-child { border-bottom: none; }
-.sheet .pname { font-weight: 700; }
-.sheet .pname small { font-weight: 500; color: #5a6b74; font-size: 8.5pt; }
-.sheet .chips { display: flex; flex-wrap: wrap; gap: 0.8mm; justify-content: flex-end; margin-left: auto; }
-.sheet .nextchip { font-size: 7.8pt; font-weight: 600; white-space: nowrap; border-radius: 999px; padding: 0.15mm 2mm; color: #fff; }
-.sheet .nextchip.uren { background: var(--z-uren); }
-.sheet .nextchip.ren { background: var(--z-ren); }
-.sheet .nextchip.steril { background: var(--z-steril); }
-.sheet .nextchip.utpost { background: var(--z-utpost); }
-.sheet .nextchip.adhoc { background: var(--z-adhoc); }
-.sheet .nextchip.none { background: transparent; color: #5a6b74; font-weight: 500; }
-.sheet .adhoc-tag { font-size: 7.5pt; font-weight: 600; background: rgba(255, 255, 255, 0.25); border-radius: 999px; padding: 0.2mm 2mm; }
-.sheet .p-crew { margin: 0 0 2.5mm; }
-.sheet .p-crew .people { column-count: 3; column-gap: 5mm; }
-.sheet .dayinfo { margin: 1mm 0 2mm; border-radius: 4pt; padding: 1.5mm 3mm; background: #fdf3d6; color: #3d2c05;
+.p-layout { display: grid; grid-template-columns: minmax(0, 1fr) 56mm; gap: 5mm; align-items: start; }
+.p-layout.p-nogrid { grid-template-columns: minmax(0, 1fr); }
+.p-nogrid .pg-crew { columns: 3; column-gap: 8mm; }
+.p-side { display: flex; flex-direction: column; gap: 3mm; }
+.sheet-foot { margin-top: 3mm; font-size: 8pt; color: #5a6b74; border-top: 0.5pt solid #cfd9de; padding-top: 1.2mm; }
+
+/* The day grid (D134) – the printout now, the plan editor and a landscape board later. */
+table.pg { width: 100%; border-collapse: collapse; table-layout: fixed; color: #17242b; }
+table.pg col.pg-labelcol { width: 44mm; }
+table.pg th, table.pg td { border: 0.5pt solid #cfd9de; padding: 0.7mm 1.6mm; vertical-align: top; text-align: left; }
+table.pg .pg-groupend { border-right: 1.5pt solid #0d161b; }
+table.pg thead th { background: #0d161b; color: #fff; font-weight: 700; border-color: #0d161b; }
+table.pg .pg-groups th.pg-group { font-size: 12.5pt; text-align: center; border-left: 1.5pt solid #fff; }
+table.pg .pg-halves th { font-size: 10pt; letter-spacing: 0; text-transform: none; font-weight: 600; text-align: center; background: #34474f; border-left: 0.5pt solid #5a6b74; }
+table.pg thead th:first-child { background: transparent; border: none; }
+table.pg .pg-zonehead th { color: #fff; font-size: 10.5pt; letter-spacing: 0.04em; text-transform: uppercase; padding: 0.8mm 2mm; }
+table.pg .uren .pg-zonehead th { background: var(--z-uren); }
+table.pg .ren .pg-zonehead th { background: var(--z-ren); }
+table.pg .steril .pg-zonehead th { background: var(--z-steril); }
+table.pg .pg-label { font-size: 9.5pt; font-weight: 700; text-transform: none; letter-spacing: 0; background: #f3f6f7; color: #0d161b; }
+table.pg .pg-bord .pg-label { font-weight: 600; padding-left: 4mm; }
+table.pg .pg-bord .pg-label::before { content: "Bord "; font-weight: 500; color: #5a6b74; font-size: 8pt; }
+table.pg tr.pg-hl td, table.pg tr.pg-hl .pg-label { background: #dcebf8; }
+table.pg .pg-p { font-size: 10pt; overflow-wrap: anywhere; }
+table.pg .pg-p b, table.pg .pg-p small { white-space: nowrap; }
+table.pg .pg-p small, .pg-box small { font-weight: 500; color: #5a6b74; font-size: 8.5pt; }
+.pg-ansvar, .pg-ansvar b { color: #b3261e; }
+.pg-ansvar small { color: #b3261e !important; }
+table.pg .pg-behov { font-size: 8.5pt; font-style: italic; color: #5a6b74; }
+.pg-box { border: 0.75pt solid #cfd9de; border-radius: 3pt; padding: 1.5mm 2.5mm; break-inside: avoid; }
+.pg-box h2 { margin: 0 0 1mm; font-size: 9pt; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #0d161b; }
+.pg-box h2 span { font-weight: 600; letter-spacing: 0; text-transform: none; color: #5a6b74; font-size: 8pt; margin-left: 1mm; }
+.pg-box ul { list-style: none; margin: 0; padding: 0; }
+.pg-box li { font-size: 10pt; padding: 0.35mm 0; border-bottom: 0.5pt solid #eef2f4; break-inside: avoid; }
+.pg-box li:last-child { border-bottom: none; }
+.pg-ansvarbox { border-color: #b3261e; }
+.pg-ansvarbox h2 { color: #b3261e; }
+.pg-ansvarbox b { color: #b3261e; }
+.sheet .dayinfo { border-radius: 3pt; padding: 1.5mm 3mm; background: #fdf3d6; color: #3d2c05;
   border: 1pt solid #a8791d; border-left-width: 2.5mm; break-inside: avoid; }
 .sheet .dayinfo h2 { margin: 0 0 0.5mm; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #6b4a0d; }
 .sheet .dayinfo p { margin: 0; font-size: 11pt; font-weight: 600; line-height: 1.35; white-space: pre-wrap; }
-.sheet-foot { margin-top: 2mm; font-size: 7.5pt; color: #5a6b74; border-top: 0.5pt solid #cfd9de; padding-top: 1.2mm; }
 
 @media print {
-  @page { size: A4 portrait; margin: 0; }
   body.printpage { background: #fff; }
   .print-toolbar { display: none !important; }
-  .sheet { margin: 0; box-shadow: none; height: 297mm; overflow: hidden; break-after: page; page-break-after: always; }
+  .sheet { margin: 0; box-shadow: none; overflow: hidden; break-after: page; page-break-after: always; }
   .sheet:last-of-type { break-after: auto; page-break-after: auto; }
   .sheet, .sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* the general print rule greys every th – the grid keeps its colours */
+  table.pg thead th { background: #0d161b !important; color: #fff; }
+  table.pg .pg-halves th { background: #34474f !important; }
+  table.pg thead th:first-child { background: transparent !important; }
+  table.pg .uren .pg-zonehead th { background: var(--z-uren) !important; }
+  table.pg .ren .pg-zonehead th { background: var(--z-ren) !important; }
+  table.pg .steril .pg-zonehead th { background: var(--z-steril) !important; }
+  table.pg .pg-label { background: #f3f6f7 !important; }
+  table.pg tr.pg-hl .pg-label { background: #dcebf8 !important; }
 }
 
 /* A button that reads as a link (inline actions in running text). */

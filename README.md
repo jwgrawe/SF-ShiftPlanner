@@ -102,11 +102,14 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
 4. **Print the plan to hang up** (until the board screen is in place):
    «I dag» has **Skriv ut i dag** / **Skriv ut i morgen**, a day's plan has
    **Skriv ut**, and the week view has **Skriv ut uken** (one page per day).
-   Each day fits one A4 page (portrait), laid out like the board in its
-   light theme: a section per shift with a zone card per zone (always in the
-   same column), each person under the function they start in with a chip
-   for where they go at the rotation, and «Diverse info». A day that isn't
-   published is marked
+   Each day is one landscape sheet – **A3** for the wall (switch to **A4**
+   at the top if that is the printer at hand) – laid out like the old
+   paper plan: Dagvakt | Mellomvakt | Aftenvakt across, each split at its
+   rotation time, the rows of each zone down (worktables as rows of their
+   own). Every name has its hours; the ansvarsvakt is in **red** while they
+   hold it; uren sone and kontrollsone are tinted blue. Beside the grid:
+   the ansvarsvakt through the day, the night crew, utposter and «Diverse
+   info». Weekends list the crew instead. A day that isn't published is marked
    **UTKAST**; the footer says when it was printed. Like the board, the
    sheet shows names, placements, times and Diverse info only (D123).
 
