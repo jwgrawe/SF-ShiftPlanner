@@ -191,6 +191,15 @@ def seed_rules(conn: sqlite3.Connection) -> dict[str, int]:
                WHERE rotation_swaps.edited = 0""",
             (r["swap_id"], r["name"], r["side_a"], r["side_b"],
              1 if r["active"].strip().lower() in ("yes", "ja", "1") else 0, r["notes"]))
+    tables = read_csv("worktables.csv")
+    for r in tables:
+        conn.execute(
+            """INSERT INTO worktables (row_id, name, tables, sort_order, active, notes) VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(row_id) DO UPDATE SET name = excluded.name, tables = excluded.tables,
+                   sort_order = excluded.sort_order, active = excluded.active, notes = excluded.notes
+               WHERE worktables.edited = 0""",
+            (r["row_id"], r["name"], int(r["tables"] or 1), int(r["sort_order"] or 0),
+             1 if r["active"].strip().lower() in ("yes", "ja", "1") else 0, r["notes"]))
     groups = read_csv("shift_group_modes.csv")
     for r in groups:
         conn.execute(

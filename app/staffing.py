@@ -74,6 +74,7 @@ def model(conn: sqlite3.Connection) -> dict:
     for f in functions:
         f["etter_behov"] = {c: fmodes.get((f["function_id"], c)) == "etter_behov" for c in NAMED_GROUPS}
     return {
+        "worktables": [dict(r) for r in conn.execute("SELECT * FROM worktables ORDER BY sort_order, name")],
         "rows": weekday,
         "weekend_rows": [r for r in rows.values() if r["day_type"] != "weekday"],
         "blocks": blocks(conn),
@@ -173,7 +174,57 @@ def reset(conn: sqlite3.Connection) -> str:
         conn.execute("UPDATE staffing_demand SET edited = 0")
         conn.execute("UPDATE shift_group_modes SET edited = 0")
         conn.execute("UPDATE function_modes SET edited = 0")
+        conn.execute("UPDATE worktables SET edited = 0")
         importer.seed_staffing(conn)
         importer.seed_rules(conn)
         applog.log(conn, "regler", "Bemanning tilbakestilt til standard.")
     return "Bemanningen er tilbakestilt til standard."
+
+
+def save_worktables(conn: sqlite3.Connection, form) -> str:
+    """The worktable rows (D133), in the order they stand on the page.
+    Fields per row i: id_i, name_i, tables_i, active_i, remove_i."""
+    import re
+    indexes = sorted({int(k.split("_", 1)[1]) for k in form.keys() if re.fullmatch(r"name_\d+", k)})
+    existing = {r["row_id"]: dict(r) for r in conn.execute("SELECT * FROM worktables")}
+    seen, changed, order = set(), [], 0
+    with conn:
+        for i in indexes:
+            name = str(form.get(f"name_{i}", "")).strip()[:60]
+            row_id = str(form.get(f"id_{i}", "")).strip()
+            if form.get(f"remove_{i}"):
+                if row_id in existing:
+                    conn.execute("DELETE FROM worktables WHERE row_id = ?", (row_id,))
+                    conn.execute("UPDATE assignments SET worktable_id = NULL WHERE worktable_id = ?", (row_id,))
+                    changed.append(f"«{existing[row_id]['name']}» fjernet")
+                continue
+            if not name:
+                if row_id:
+                    raise Invalid("Hver rad må ha et navn.")
+                continue                                   # an empty new row
+            try:
+                tables = int(form.get(f"tables_{i}", 1))
+            except (TypeError, ValueError):
+                raise Invalid(f"Antall bord for «{name}» må være et tall.") from None
+            if not 1 <= tables <= 9:
+                raise Invalid(f"Antall bord for «{name}» må være mellom 1 og 9.")
+            active = 1 if form.get(f"active_{i}") else 0
+            order += 1
+            if row_id not in existing:
+                base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "bord"
+                row_id, n = base, 2
+                while row_id in existing or row_id in seen:
+                    row_id, n = f"{base}_{n}", n + 1
+                conn.execute("INSERT INTO worktables (row_id, name, tables, sort_order, active, edited) "
+                             "VALUES (?, ?, ?, ?, ?, 1)", (row_id, name, tables, order, active))
+                changed.append(f"«{name}» lagt til")
+            else:
+                before = existing[row_id]
+                if (before["name"], before["tables"], before["sort_order"], before["active"]) != (name, tables, order, active):
+                    conn.execute("UPDATE worktables SET name = ?, tables = ?, sort_order = ?, active = ?, edited = 1 "
+                                 "WHERE row_id = ?", (name, tables, order, active, row_id))
+                    changed.append(f"«{name}» endret")
+            seen.add(row_id)
+        for line in changed:
+            applog.log(conn, "regler", f"Bemanning, arbeidsbord: {line}.")
+    return "Lagret: " + ", ".join(changed) + "." if changed else "Ingen endringer å lagre."

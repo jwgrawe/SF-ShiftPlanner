@@ -39,6 +39,60 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
   <button class="btn secondary" type="submit">Lagre</button>
 </form>
 
+{# ------------------------------------------------------------ worktables #}
+<form method="post" action="/admin/bemanning/bord" class="card" id="bord">
+  <h2 class="bm-h">Arbeidsbord</h2>
+  <p class="muted small">Radene på planen. En rad er ett eller flere fysiske bord for én eller flere avdelinger. De på
+    Arbeidsbord fordeles tilfeldig på radene hver dag (lederne justerer i planen): alle radene får én før noen får to,
+    og rader høyere opp fylles først når det er få. Dra i ⠿ for å endre rekkefølgen.</p>
+  <table class="bm-tables" id="bm-tables">
+    <thead><tr><th></th><th>Navn på planen</th><th>Antall bord</th><th>Aktiv</th><th>Fjern</th></tr></thead>
+    <tbody>
+      {% for t in worktables %}
+        <tr draggable="true">
+          <td class="bm-grip" title="Dra for å flytte">⠿<input type="hidden" name="id_{{ loop.index }}" value="{{ t.row_id }}"></td>
+          <td><input type="text" name="name_{{ loop.index }}" value="{{ t.name }}" maxlength="60" required></td>
+          <td><input type="number" name="tables_{{ loop.index }}" value="{{ t.tables }}" min="1" max="9" class="bm-num"></td>
+          <td><input type="checkbox" name="active_{{ loop.index }}" value="1" {% if t.active %}checked{% endif %}></td>
+          <td><input type="checkbox" name="remove_{{ loop.index }}" value="1" title="Fjern raden"></td>
+        </tr>
+      {% endfor %}
+      <tr class="bm-new">
+        <td class="bm-grip">+<input type="hidden" name="id_{{ worktables|length + 1 }}" value=""></td>
+        <td><input type="text" name="name_{{ worktables|length + 1 }}" maxlength="60" placeholder="Ny rad, f.eks. GYN"></td>
+        <td><input type="number" name="tables_{{ worktables|length + 1 }}" value="1" min="1" max="9" class="bm-num"></td>
+        <td><input type="checkbox" name="active_{{ worktables|length + 1 }}" value="1" checked></td>
+        <td></td>
+      </tr>
+    </tbody>
+  </table>
+  <button class="btn secondary" type="submit">Lagre arbeidsbord</button>
+</form>
+<script>
+(function () {
+  // Drag a row by its grip to reorder; the order on the page is the order saved.
+  var body = document.querySelector("#bm-tables tbody"), dragged = null;
+  if (!body) return;
+  function renumber() {
+    Array.prototype.forEach.call(body.rows, function (row, i) {
+      row.querySelectorAll("input").forEach(function (input) {
+        input.name = input.name.replace(/_\d+$/, "_" + (i + 1));
+      });
+    });
+  }
+  body.addEventListener("dragstart", function (e) { dragged = e.target.closest("tr"); e.dataTransfer.effectAllowed = "move"; });
+  body.addEventListener("dragover", function (e) {
+    var row = e.target.closest("tr");
+    if (!dragged || !row || row === dragged || row.classList.contains("bm-new")) return;
+    e.preventDefault();
+    var after = e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+    body.insertBefore(dragged, after ? row.nextSibling : row);
+  });
+  body.addEventListener("drop", function (e) { e.preventDefault(); renumber(); });
+  body.addEventListener("dragend", function () { dragged = null; renumber(); });
+})();
+</script>
+
 {# ------------------------------------------------------------ numbers #}
 <form method="post" action="/admin/bemanning/antall" id="antall" class="card bm-numbers">
   <input type="hidden" name="changes" id="bm-changes">

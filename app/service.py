@@ -193,9 +193,11 @@ def day_assignments(
                    f.zone_id, f.staffing_mode,
                    z.name AS zone_name, z.sort_order AS zone_order,
                    f.sort_order AS function_order,
-                   r.shift_code, COALESCE(r.category_override, sc.category, '') AS shift_category
+                   r.shift_code, COALESCE(r.category_override, sc.category, '') AS shift_category,
+                   w.name AS worktable_name, w.sort_order AS worktable_order
             FROM assignments a
             JOIN plan_days p ON p.plan_date = a.plan_date
+            LEFT JOIN worktables w ON w.row_id = a.worktable_id
             JOIN employees e ON e.employee_id = a.employee_id
             JOIN functions f ON f.function_id = a.function_id
             JOIN zones z ON z.zone_id = f.zone_id
@@ -591,6 +593,7 @@ def build_day_model(conn: sqlite3.Connection, plan_date: dt.date) -> dict:
             "label": f"{start.strftime('%H:%M')}–{end.strftime('%H:%M')}",
             "from_kind": from_kind, "from_function": from_function,
             "to_kind": to_kind, "to_function": to_function,
+            "worktable": row["worktable_name"],
         }
 
     # --- shape 1: zone -> function -> one row per employee (timeline)

@@ -838,3 +838,9 @@ table.bm-grid th, table.bm-grid td { padding: 0; text-align: center; }
 .bm-cell.over { background: var(--alert-bg); color: var(--alert-ink); }
 .bm-groups th, .bm-modes tbody th, .bm-modes tr th:first-child { text-transform: none; letter-spacing: 0;
   font-size: 0.95rem; color: var(--ink); background: none; }
+.bm-tables th { text-align: left; padding: 0.2rem 0.6rem; }
+.bm-tables td { padding: 0.2rem 0.6rem; }
+.bm-tables input[type=text] { font: inherit; padding: 0.25rem 0.4rem; width: 18rem; }
+.bm-num { font: inherit; width: 4rem; padding: 0.25rem 0.4rem; }
+.bm-grip { cursor: grab; color: var(--ink-faint); font-size: 1.1rem; text-align: center; }
+.bm-tables tr.bm-new .bm-grip { cursor: default; }

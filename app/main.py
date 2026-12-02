@@ -976,6 +976,19 @@ async def admin_staffing_modes(request: Request):
     return back("/admin/bemanning#etter-behov", message)
 
 
+@app.post("/admin/bemanning/bord")
+async def admin_staffing_tables(request: Request):
+    form = await request.form()
+    conn = get_conn()
+    try:
+        message = staffing.save_worktables(conn, form)
+    except staffing.Invalid as error:
+        message = f"Ikke lagret: {error}"
+    finally:
+        conn.close()
+    return back("/admin/bemanning#bord", message)
+
+
 @app.post("/admin/bemanning/standard")
 async def admin_staffing_reset(request: Request):
     conn = get_conn()

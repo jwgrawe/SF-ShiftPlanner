@@ -37,7 +37,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from app import ansvar, contingency, domain, exposure, service
 
@@ -290,6 +290,7 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
 
     # Locked assignments are fixed points: seed coverage from them, plan around.
     locked_keys: set[tuple[str, dt.datetime]] = set()
+    locked_tables: dict[tuple[str, dt.datetime], str] = {}
     for row in conn.execute(
         "SELECT * FROM assignments WHERE plan_date = ? AND locked = 1", (date_str,)
     ):
@@ -300,6 +301,8 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
         segment = domain.Segment(start, end)
         register(row["employee_id"], segment, row["function_id"])
         locked_keys.add((row["employee_id"], start))
+        if row["worktable_id"]:
+            locked_tables[(row["employee_id"], start)] = row["worktable_id"]
 
     def free_people(segment: domain.Segment) -> list[str]:
         return sorted(e for e in groups[segment] if (e, segment.start) not in assigned)
@@ -471,10 +474,11 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
                     assigned[(e, segment.start)], assigned[(other, segment.start)] = want, have
                     ends[(e, segment.end)], ends[(other, segment.end)] = want, have
 
+    tables = assign_worktables(conn, date_str, plan["remainder"], assigned, locked_tables)
     new_rows = [
         (date_str, employee_id, function_id,
          start.strftime("%H:%M"), segment_end[(employee_id, start)].strftime("%H:%M"),
-         0, source)
+         0, source, tables.get((employee_id, start)))
         for (employee_id, start), function_id in sorted(assigned.items())
         if (employee_id, start) not in locked_keys
     ]
@@ -494,11 +498,60 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
             (date_str, status, dt.datetime.now().isoformat(timespec="seconds"), edited, date_str),
         )
         conn.executemany(
-            "INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)", new_rows,
+            "INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source, "
+            "worktable_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", new_rows,
         )
         plan_ansvar(conn, date, shifts, source)
     return len(new_rows)
+
+
+def assign_worktables(conn: sqlite3.Connection, date_str: str, function_id: str | None,
+                      assigned: dict, fixed: dict) -> dict:
+    """Worktable rows for those on Arbeidsbord (D133), block by block. A fair
+    random basis the managers adjust (R26): the order of people differs from
+    day to day; every row gets one before any gets two, a row with two tables
+    gets its second before anyone is doubled up, and whoever stays on
+    Arbeidsbord across the rotation keeps their table. Rows earlier in the
+    list are filled first when there are few."""
+    rows = [dict(r) for r in conn.execute("SELECT * FROM worktables WHERE active = 1 ORDER BY sort_order, name")]
+    if not rows or not function_id:
+        return {}
+    slots = [r["row_id"] for depth in range(1, max(r["tables"] for r in rows) + 1)
+             for r in rows if r["tables"] >= depth]
+    out: dict[tuple[str, dt.datetime], str] = dict(fixed)
+    by_start: dict[dt.datetime, list[str]] = defaultdict(list)
+    for (e, start), f in assigned.items():
+        if f == function_id:
+            by_start[start].append(e)
+    last: dict[str, str] = {}
+    for start in sorted(by_start):
+        people = by_start[start]
+        taken: dict[str, int] = defaultdict(int)
+        for e in people:                               # locked, or kept across the rotation
+            keep = fixed.get((e, start)) or last.get(e)
+            if keep and any(r["row_id"] == keep for r in rows):
+                out[(e, start)] = keep
+                taken[keep] += 1
+        free = sorted((e for e in people if (e, start) not in out),
+                      key=lambda e: hashlib.sha1(f"bord|{date_str}|{start:%H%M}|{e}".encode()).hexdigest())
+        queue = []
+        for row_id in slots:                          # open slots, in fill order
+            if taken[row_id] > 0:
+                taken[row_id] -= 1
+            else:
+                queue.append(row_id)
+        tables = {r["row_id"]: r["tables"] for r in rows}
+        order = {r["row_id"]: i for i, r in enumerate(rows)}
+        count = Counter(out[(e, start)] for e in people if (e, start) in out)
+        for e in free:
+            if queue:
+                row_id = queue.pop(0)
+            else:                                     # more people than tables: double up where
+                row_id = min(tables, key=lambda r: (count[r] / tables[r], order[r]))   # fewest per table
+            out[(e, start)] = row_id
+            count[row_id] += 1
+        last = {e: out[(e, start)] for e in people}
+    return out
 
 
 def plan_ansvar(conn: sqlite3.Connection, date: dt.date, shifts: dict | None = None,

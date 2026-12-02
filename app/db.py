@@ -93,6 +93,12 @@ CREATE TABLE IF NOT EXISTS admins (
 -- «Avvik og tiltak» (D114): only values changed from the default (app/contingency.py).
 CREATE TABLE IF NOT EXISTS contingency_settings (
     rule_id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
+-- Worktable rows on Arbeidsbord (D133): one row is one or more physical tables
+-- for one or more surgical departments («ORT» has two tables to itself).
+CREATE TABLE IF NOT EXISTS worktables (
+    row_id TEXT PRIMARY KEY, name TEXT NOT NULL, tables INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, notes TEXT,
+    edited INTEGER NOT NULL DEFAULT 0);
 -- The ansvarsvakt (D131): who holds it when – a marking on top of the plan,
 -- one person at a time. locked = set by hand; the planner plans around it.
 CREATE TABLE IF NOT EXISTS ansvar_assignments (
@@ -303,6 +309,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "import_log", "who", "TEXT")      # D121
     _ensure_column(conn, "roster_pending", "fixable", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "shift_codes", "kind", "TEXT NOT NULL DEFAULT 'vanlig'")
+    # Which worktable row someone on Arbeidsbord stands at (D133).
+    _ensure_column(conn, "assignments", "worktable_id", "TEXT")
     # Bemanning edited in the app keeps its numbers when the seed changes (D132).
     _ensure_column(conn, "staffing_demand", "edited", "INTEGER NOT NULL DEFAULT 0")
     # A deviation from the turnus the admin chose to keep ("07:00-15:30").
