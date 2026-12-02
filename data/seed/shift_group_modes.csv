@@ -1,0 +1,6 @@
+﻿category;mode;notes
+tidligvakt;planlegg;Dagvakt
+mellomvakt;planlegg;
+senvakt;planlegg;Aftenvakt
+nattevakt;kun_ansvarsvakt;R26: om natten plasseres bare ansvarsvakten – resten fordeles etter behov
+helgevakt;kun_ansvarsvakt;R26: i helgene plasseres bare ansvarsvakten – resten fordeles etter behov

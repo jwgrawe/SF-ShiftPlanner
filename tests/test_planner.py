@@ -103,8 +103,8 @@ class SwapTest(Base):
         after = [e for e, b in per.items() if b["11:00"] == "ren_kontrollsone"]
         self.assertTrue(before and after)
         self.assertFalse(set(before) & set(after))
-        for e in before:
-            self.assertEqual(per[e]["11:00"], "ren_arbeidsbord")
+        for e in before:                       # they leave kontrollsone (to arbeidsbord, or
+            self.assertNotEqual(per[e]["11:00"], "ren_kontrollsone")   # steril if it is short)
 
     def test_seed_reload_keeps_an_edited_rule(self):
         with self.conn:
@@ -289,7 +289,7 @@ class ContingencyTest(Base):
         planner.suggest_day(self.conn, saturday)
         count = lambda: self.conn.execute("SELECT COUNT(DISTINCT employee_id) FROM assignments WHERE plan_date = ?",
                                           (saturday.isoformat(),)).fetchone()[0]
-        self.assertEqual(count(), 1)                               # DK/ansvarsvakt only
+        self.assertEqual(count(), 0)                               # only the ansvarsvakt (R26)
         self.set(P6="full")
         planner.suggest_day(self.conn, saturday)
         self.assertEqual(count(), 5)

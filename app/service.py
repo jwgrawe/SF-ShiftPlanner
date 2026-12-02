@@ -19,10 +19,58 @@ WEEKDAYS_SHORT_NB = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"]
 
 # Display order and labels for shift categories (D35/D36).
 SHIFT_CATEGORY_ORDER = ["tidligvakt", "mellomvakt", "senvakt", "nattevakt", "helgevakt"]
+# Shift groups that bridge the others: planned after them, filling only what
+# is left (R26).
+FILL_LAST = ("mellomvakt",)
+# The names the HR system and the department use (R26): D / Dagvakt,
+# A / Aftenvakt, N / Nattevakt. The ids stay as they were.
 SHIFT_CATEGORY_LABELS = {
-    "tidligvakt": "Tidligvakt", "mellomvakt": "Mellomvakt", "senvakt": "Senvakt",
+    "tidligvakt": "Dagvakt", "mellomvakt": "Mellomvakt", "senvakt": "Aftenvakt",
     "nattevakt": "Nattevakt", "helgevakt": "Helgevakt", "": "Ukjent vaktkategori",
 }
+
+
+def shift_group_modes(conn: sqlite3.Connection) -> dict[str, str]:
+    """category -> 'planlegg' | 'kun_ansvarsvakt' (D131)."""
+    return {r["category"]: r["mode"] for r in conn.execute("SELECT category, mode FROM shift_group_modes")}
+
+
+def function_modes(conn: sqlite3.Connection) -> dict[tuple[str, str], str]:
+    """(function_id, category) -> 'etter_behov' for functions nobody is named
+    to in that shift group (D131)."""
+    return {(r["function_id"], r["category"]): r["mode"] for r in conn.execute(
+        "SELECT function_id, category, mode FROM function_modes")}
+
+
+def planned_categories(conn: sqlite3.Connection, date: dt.date) -> set[str]:
+    """Shift groups whose people get functions that day: not those marked
+    «kun ansvarsvakt», and on weekends none unless chosen (P6)."""
+    from app import contingency
+    modes = shift_group_modes(conn)
+    planned = {c for c in SHIFT_CATEGORY_ORDER if modes.get(c, "planlegg") == "planlegg"}
+    if domain.day_kind(date) != "weekday":
+        # P6 «full»: the weekend like a weekday, helgevakt included.
+        return planned | {"helgevakt"} if contingency.value(conn, "P6") == "full" else set()
+    return planned
+
+
+def unplaced_crew(conn: sqlite3.Connection, date: dt.date) -> list[dict]:
+    """People on duty whose shift group isn't planned (night, weekend: R26) –
+    «fordeles etter behov» – with their hours. Ansvarsvakt holders included."""
+    from app import planner
+    planned = planned_categories(conn, date)
+    placed = {r[0] for r in conn.execute("SELECT DISTINCT employee_id FROM assignments WHERE plan_date = ?",
+                                         (date.isoformat(),))}
+    names = {r["employee_id"]: r["display_name"] for r in conn.execute(
+        "SELECT employee_id, display_name FROM employees")}
+    crew = []
+    for e, shift in planner.day_shifts(conn, date).items():
+        if shift["category"] in planned or e in placed:
+            continue
+        crew.append({"employee_id": e, "name": names.get(e, e), "category": shift["category"],
+                     "start": shift["start"], "end": shift["end"]})
+    order = {c: i for i, c in enumerate(SHIFT_CATEGORY_ORDER)}
+    return sorted(crew, key=lambda c: (order.get(c["category"], 9), c["start"], c["name"].lower()))
 
 
 def rotation_times(conn: sqlite3.Connection) -> dict[str, dt.time | None]:
@@ -218,6 +266,21 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
     plan_date = domain.operational_day(now)
     kind = domain.day_kind(plan_date)
     rows = day_assignments(conn, plan_date, published_only=True)
+    has_plan = bool(rows) or bool(conn.execute(
+        "SELECT 1 FROM plan_days WHERE plan_date = ? AND status = 'published'", (plan_date.isoformat(),)).fetchone())
+    holder_now, ansvar_now = None, None
+    if has_plan:
+        from app import ansvar
+        for hold in ansvar.stored(conn, plan_date):
+            a = dt.datetime.combine(plan_date, domain.parse_time(hold["start"]))
+            b = dt.datetime.combine(plan_date, domain.parse_time(hold["end"]))
+            if a.time() < domain.OPERATIONAL_DAY_START:
+                a += dt.timedelta(days=1)
+            if b <= a:
+                b += dt.timedelta(days=1)
+            if a <= now < b:
+                holder_now = hold["employee_id"]
+                ansvar_now = {"display_name": hold["display_name"], "until": b.strftime("%H:%M")}
 
     active, upcoming_times = [], set()
     next_by_employee: dict[str, list] = defaultdict(list)
@@ -273,6 +336,7 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
             entry["people"].append({
                 "display_name": row["display_name"],
                 "next": next_move(row["employee_id"], row["function_id"]),
+                "ansvar": row["employee_id"] == holder_now,
             })
         function_list = sorted(functions.values(), key=lambda f: f["order"])
         has_active_functions = conn.execute(
@@ -292,32 +356,26 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
 
     # Weekend/holiday: the crew largely self-manages (D21) — show the rostered
     # crew, not only explicit assignments.
+    # Nights and weekends (R26): nobody is placed but the ansvarsvakt – the
+    # rest «fordeles etter behov», shown with their hours.
     adhoc_crew = []
-    if kind == "weekend_holiday":
-        for row in conn.execute(
-            """SELECT r.employee_id, e.display_name, r.shift_code,
-                      COALESCE(r.start_override, s.start) AS start,
-                      COALESCE(r.end_override, s.end) AS end
-               FROM roster r JOIN employees e ON e.employee_id = r.employee_id
-               JOIN shift_codes s ON s.code = r.shift_code
-               WHERE r.date = ? AND r.hold IS NULL AND s.utpost_code <> 'yes'
-               ORDER BY e.display_name""",
-            (plan_date.isoformat(),),
-        ):
-            if row["employee_id"] not in active_ids:
-                adhoc_crew.append({"display_name": row["display_name"],
-                                   "hours": f"{row['start']}–{row['end']}"})
+    if has_plan:
+        for person in unplaced_crew(conn, plan_date):
+            adhoc_crew.append({"display_name": person["name"],
+                               "hours": f"{person['start']}–{person['end']}",
+                               "ansvar": person["employee_id"] == holder_now})
 
     return {
         "now": now,
         "plan_date": plan_date,
+        "ansvar_now": ansvar_now,
         "day_kind": kind,
         "zones": zones,
         "next_change": next_change,
         "arrivals": arrivals,
         "adhoc_crew": adhoc_crew,
         "day_info": day_info(conn, plan_date),
-        "has_plan": bool(rows),
+        "has_plan": has_plan,
     }
 
 
@@ -628,7 +686,7 @@ def build_day_model(conn: sqlite3.Connection, plan_date: dt.date) -> dict:
         "generated_at": plan["generated_at"] if plan else None,
         "roster": roster_rows,
         "roster_count": status["roster_count"],
-        "has_plan": bool(rows),
+        "has_plan": bool(rows) or plan is not None,      # a weekend may hold only the ansvarsvakt
         "day_info": day_info(conn, plan_date),
         "monday": monday_of(plan_date).isoformat(),
     }

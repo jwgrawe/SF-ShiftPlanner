@@ -93,6 +93,21 @@ CREATE TABLE IF NOT EXISTS admins (
 -- «Avvik og tiltak» (D114): only values changed from the default (app/contingency.py).
 CREATE TABLE IF NOT EXISTS contingency_settings (
     rule_id TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT);
+-- The ansvarsvakt (D131): who holds it when – a marking on top of the plan,
+-- one person at a time. locked = set by hand; the planner plans around it.
+CREATE TABLE IF NOT EXISTS ansvar_assignments (
+    plan_date TEXT NOT NULL, employee_id TEXT NOT NULL REFERENCES employees(employee_id),
+    start TEXT NOT NULL, end TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, source TEXT);
+-- How each shift group is planned (D131): 'planlegg' – functions are filled;
+-- 'kun_ansvarsvakt' – only the ansvarsvakt is placed, the rest «fordeles
+-- etter behov» (nights, weekends). App-owned once edited.
+CREATE TABLE IF NOT EXISTS shift_group_modes (
+    category TEXT PRIMARY KEY, mode TEXT NOT NULL, notes TEXT, edited INTEGER NOT NULL DEFAULT 0);
+-- A function nobody is named to in a shift group (D131): its work is shared
+-- by the zone («fordeles etter behov»), e.g. Manuell rengjøring in dagvakt.
+CREATE TABLE IF NOT EXISTS function_modes (
+    function_id TEXT NOT NULL, category TEXT NOT NULL, mode TEXT NOT NULL, notes TEXT,
+    edited INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (function_id, category));
 CREATE TABLE IF NOT EXISTS rotation_swaps (
     swap_id TEXT PRIMARY KEY, name TEXT NOT NULL, side_a TEXT NOT NULL, side_b TEXT NOT NULL,
     active INTEGER NOT NULL DEFAULT 1, notes TEXT, edited INTEGER NOT NULL DEFAULT 0);

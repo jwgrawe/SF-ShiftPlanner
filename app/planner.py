@@ -21,7 +21,10 @@ respects:
   is soft; within that, heavy work goes to whoever has the fewest weighted
   heavy hours in the «utjevningsvindu» (default 28 days), light work to the
   most exposed,
-- locked assignments: regeneration plans around them and never touches them (D22).
+- locked assignments: regeneration plans around them and never touches them (D22),
+- shift groups marked «kun ansvarsvakt» (nights, weekends) get no functions,
+  and a function «fordeles etter behov» in a group is not named there (D131),
+- the ansvarsvakt is planned afterwards as a chain on top of the plan (ansvar.py).
 
 Order of preference when picking someone: the lead code, the weekly cap, the
 swap and continuity (structure), the weekly target, then the balance.
@@ -36,7 +39,7 @@ import hashlib
 import sqlite3
 from collections import defaultdict
 
-from app import contingency, domain, exposure, service
+from app import ansvar, contingency, domain, exposure, service
 
 def segment_hours(segment: domain.Segment) -> list[int]:
     hours, cursor = [], segment.start
@@ -148,6 +151,7 @@ def plan_out_of_date(conn: sqlite3.Connection, date: dt.date) -> bool:
     """Does the day's plan no longer match the roster? (someone placed who
     isn't on duty or outside their hours, or someone on duty not placed)"""
     shifts = day_shifts(conn, date)
+    planned = service.planned_categories(conn, date)
     placed: set[str] = set()
     for row in conn.execute("SELECT employee_id, start, end FROM assignments WHERE plan_date = ?",
                             (date.isoformat(),)):
@@ -163,8 +167,8 @@ def plan_out_of_date(conn: sqlite3.Connection, date: dt.date) -> bool:
         if a < s_start or b > s_end:
             return True
         placed.add(row["employee_id"])
-    full = domain.day_kind(date) == "weekday" or contingency.value(conn, "P6") == "full"
-    return full and bool(set(shifts) - placed)
+    expected = {e for e, shift in shifts.items() if shift["category"] in planned}
+    return bool(expected - placed)
 
 
 def redo_changed_drafts(conn: sqlite3.Connection, today: dt.date, touched: set[str] = frozenset()) -> list[dt.date]:
@@ -207,15 +211,24 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
     for function_id, zone in plan["zone_of"].items():
         zone_functions[zone].append(function_id)
 
+    planned = service.planned_categories(conn, date)        # not night/weekend (R26)
+    fmodes = service.function_modes(conn)
     groups: dict[domain.Segment, list[str]] = defaultdict(list)
     for employee_id, shift in shifts.items():
+        if shift["category"] not in planned:
+            continue
         for segment in domain.shift_segments(
             date, domain.parse_time(shift["start"]), domain.parse_time(shift["end"]),
             rotations.get(shift["category"]),
         ):
             groups[segment].append(employee_id)
 
-    shift_end = {e: max(s.end for s, people in groups.items() if e in people) for e in shifts}
+    shift_end = {e: max(s.end for s, people in groups.items() if e in people)
+                 for e in shifts if any(e in people for people in groups.values())}
+
+    def segment_category(segment: domain.Segment) -> str:
+        cats = [shifts[e]["category"] for e in groups[segment]]
+        return max(set(cats), key=cats.count) if cats else ""
 
     # Exposure (D110): weighted heavy hours over the «utjevningsvindu» before
     # this day, and this week's full-intensity days apart from this one.
@@ -291,8 +304,32 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
     def free_people(segment: domain.Segment) -> list[str]:
         return sorted(e for e in groups[segment] if (e, segment.start) not in assigned)
 
-    for segment in sorted(groups, key=lambda s: (s.start, s.end)):
+    # The main shift groups first, then those that bridge them (mellomvakt):
+    # a bridging shift fills only what the others leave, instead of claiming
+    # an hour at its edge and then keeping its people all shift (R26).
+    def fill_rank(segment: domain.Segment) -> tuple:
+        return (segment_category(segment) in service.FILL_LAST, segment.start, segment.end)
+
+    main_segments = [s for s in groups if segment_category(s) not in service.FILL_LAST]
+
+    def own_hours(segment: domain.Segment) -> list[int]:
+        """The hours a block is staffed for: not those it shares with another
+        shift group's block (the handover hour 14–15, when dagvakt and
+        aftenvakt are both there). Bridging groups count every hour (R26)."""
         hours = segment_hours(segment)
+        if segment_category(segment) in service.FILL_LAST:
+            return hours
+        cat = segment_category(segment)
+        own, cursor = [], segment.start
+        for h in hours:
+            if not any(t is not segment and segment_category(t) != cat and t.start <= cursor < t.end
+                       for t in main_segments):
+                own.append(h)
+            cursor += dt.timedelta(hours=1)
+        return own or hours
+
+    for segment in sorted(groups, key=fill_rank):
+        hours = own_hours(segment)
 
         def short(function_id: str) -> int:
             return max((required.get(function_id, {}).get(h, 0) - coverage[function_id][h]
@@ -366,13 +403,22 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
                     continue
                 register(e, segment, function_id)
 
-        # 0) Whoever can't cross over stays where they were.
+        # 0) A lead code places its holder on its function (DK/DKK → Driftskoordinator),
+        #    whatever the numbers say (R26).
+        for function_id, codes in plan["lead_codes"].items():
+            for e in free_people(segment):
+                if codes and roster.get(e) in codes:
+                    register(e, segment, function_id)
+        # 0b) Whoever can't cross over stays where they were.
         for e in free_people(segment):
             if e in stuck and prev[e] in eligibility.get(e, set()):
                 register(e, segment, prev[e])
         # 1) Demand functions, in the department's fill order: first those
         #    continuing, then the best of the rest.
+        category = segment_category(segment)
         for function_id in plan["fill_order"]:
+            if fmodes.get((function_id, category)) == "etter_behov":
+                continue                      # shared by the zone, nobody named (R26)
             keep(function_id, lambda f=function_id: short(f))
             needed = short(function_id)
             if needed <= 0:
@@ -409,6 +455,21 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
                                  if f in eligibility.get(employee_id, set())), None)
                 if fill:
                     register(employee_id, segment, fill)
+        # 5) Within a zone the only moves are into or out of it (R26): whoever
+        #    stays keeps their role – swap roles with a newcomer if need be.
+        for zone in plan["zone_fill"]:
+            in_zone = set(zone_functions[zone])
+            members = [e for e in groups[segment] if assigned.get((e, segment.start)) in in_zone
+                       and (e, segment.start) not in locked_keys]
+            for e in members:
+                want, have = prev.get(e), assigned[(e, segment.start)]
+                if want not in in_zone or want == have or want not in eligibility.get(e, set()):
+                    continue
+                other = next((o for o in members if o != e and assigned[(o, segment.start)] == want
+                              and prev.get(o) != want and have in eligibility.get(o, set())), None)
+                if other:
+                    assigned[(e, segment.start)], assigned[(other, segment.start)] = want, have
+                    ends[(e, segment.end)], ends[(other, segment.end)] = want, have
 
     new_rows = [
         (date_str, employee_id, function_id,
@@ -436,4 +497,31 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
             "INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)", new_rows,
         )
+        plan_ansvar(conn, date, shifts, source)
     return len(new_rows)
+
+
+def plan_ansvar(conn: sqlite3.Connection, date: dt.date, shifts: dict | None = None,
+                source: str = "forslag") -> list[tuple]:
+    """The day's ansvarsvakt chain (D131): locked holds stay, the rest is
+    planned around them. Returns the gaps. Call inside a transaction."""
+    date_str = date.isoformat()
+    shifts = day_shifts(conn, date) if shifts is None else shifts
+    fixed = []
+    for row in conn.execute("SELECT * FROM ansvar_assignments WHERE plan_date = ? AND locked = 1", (date_str,)):
+        a = dt.datetime.combine(date, domain.parse_time(row["start"]))
+        b = dt.datetime.combine(date, domain.parse_time(row["end"]))
+        if a.time() < domain.OPERATIONAL_DAY_START:
+            a += dt.timedelta(days=1)
+        if b <= a:
+            b += dt.timedelta(days=1)
+        fixed.append((row["employee_id"], a, b))
+    held, gaps = ansvar.chain(conn, date, shifts, fixed)
+    locked = {(e, a) for e, a, _ in fixed}
+    conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ? AND locked = 0", (date_str,))
+    conn.executemany(
+        "INSERT INTO ansvar_assignments (plan_date, employee_id, start, end, locked, source) "
+        "VALUES (?, ?, ?, ?, 0, ?)",
+        [(date_str, e, a.strftime("%H:%M"), b.strftime("%H:%M"), source)
+         for e, a, b in held if (e, a) not in locked])
+    return gaps

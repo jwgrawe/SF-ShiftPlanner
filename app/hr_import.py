@@ -1088,7 +1088,8 @@ def purge(conn: sqlite3.Connection, today: dt.date | None = None) -> int:
                 _unlink(f["stored_path"] + ".txt")
         conn.execute("DELETE FROM import_cells WHERE export_date < ?", (cutoff,))
         for table, column in (("roster", "date"), ("roster_pending", "date"),
-                              ("assignments", "plan_date"), ("plan_days", "plan_date"),
+                              ("assignments", "plan_date"), ("ansvar_assignments", "plan_date"),
+                              ("plan_days", "plan_date"),
                               ("absences", "date"), ("day_info", "plan_date")):
             conn.execute(f"DELETE FROM {table} WHERE {column} < ?", (cutoff,))
         conn.execute("DELETE FROM manual_shift_times WHERE export_date < ?", (cutoff,))

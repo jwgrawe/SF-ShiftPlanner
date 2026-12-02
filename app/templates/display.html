@@ -15,6 +15,10 @@
     {% if next_change %} · Neste rullering kl. {{ next_change.strftime("%H:%M") }}{% endif %}
     {% if preview %} <span class="previewtag">(forhåndsvisning)</span>{% endif %}
   </div>
+  {% if ansvar_now %}
+    <div class="ansvarline">Ansvarsvakt: <strong>{{ ansvar_now.display_name }}</strong>
+      <span class="muted">til {{ ansvar_now.until }}</span></div>
+  {% endif %}
 
   {% if not has_plan %}
     <p class="empty">Ingen publisert plan for denne dagen ennå.</p>
@@ -33,7 +37,7 @@
           <ul class="people">
             {% for person in fn.people %}
               <li>
-                <span class="pname">{{ person.display_name }}</span>
+                <span class="pname{% if person.ansvar %} ansvar{% endif %}">{{ person.display_name }}</span>
                 {% if person.next %}
                   <span class="nextchip {{ person.next.zone_id }}">→ {{ person.next.zone_name }} ({{ person.next.short_name }}){% if person.next.time %} {{ person.next.time }}{% endif %}</span>
                 {% endif %}
@@ -50,11 +54,11 @@
 
   {% if adhoc_crew %}
     <section class="zone ren">
-      <header>På jobb i dag <span class="adhoc-tag">fordeles ad hoc</span></header>
+      <header>På jobb <span class="adhoc-tag">fordeles etter behov</span></header>
       <div class="fngroup">
         <ul class="people">
           {% for person in adhoc_crew %}
-            <li><span class="pname">{{ person.display_name }}</span><span class="nextchip none">{{ person.hours }}</span></li>
+            <li><span class="pname{% if person.ansvar %} ansvar{% endif %}">{{ person.display_name }}</span><span class="nextchip none">{{ person.hours }}</span></li>
           {% endfor %}
         </ul>
       </div>

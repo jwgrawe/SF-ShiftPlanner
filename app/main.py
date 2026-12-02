@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
-from app import applog, auth, checks, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
+from app import ansvar, applog, auth, checks, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
 from app.hr_export import Rejected
 
 TZ = domain.TZ
@@ -367,6 +367,8 @@ def plan_day(request: Request, date: str, visning: str | None = None,
         model["checks"] = checks.day_checks(conn, plan_date)
         model["absences"] = absences_mod.day_absences(conn, plan_date)
         model["employee_options"] = service.employee_options(conn, plan_date)
+        model["ansvar"] = ansvar.stored(conn, plan_date)
+        model["crew"] = service.unplaced_crew(conn, plan_date)
     finally:
         conn.close()
     model["prev_date"] = (plan_date - dt.timedelta(days=1)).isoformat()
@@ -466,6 +468,7 @@ async def plan_delete(request: Request):
                 f"/plan/dag?date={plan_date}&feil=publisert", status_code=303)
         with conn:
             conn.execute("DELETE FROM assignments WHERE plan_date = ?", (plan_date.isoformat(),))
+            conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ?", (plan_date.isoformat(),))
             conn.execute("DELETE FROM plan_days WHERE plan_date = ?", (plan_date.isoformat(),))
             applog.log(conn, "plan", f"Utkast slettet: {plan_date:%d.%m.%Y}.")
     finally:

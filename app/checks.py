@@ -11,7 +11,7 @@ import datetime as dt
 import sqlite3
 from collections import defaultdict
 
-from app import contingency, domain, exposure, planner, service
+from app import ansvar, contingency, domain, exposure, planner, service
 
 
 def rotation_misses(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
@@ -135,7 +135,7 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
 
     if not roster:
         return findings  # nothing rostered: nothing to check
-    if not assignment_count:
+    if not assignment_count and plan is None:      # a weekend plan may hold only the ansvarsvakt
         findings.append({"level": "warn", "kind": "no_plan", "date": plan_date,
                          "text": "Ingen plan er laget for dagen."})
         return findings
@@ -176,6 +176,13 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
                      if is_lead else
                      f"For få på {label} kl. {_hour_ranges(missing)}."),
         })
+
+    # The ansvarsvakt (D131): one person at all times; a gap is for the
+    # managers to solve – ask someone to start earlier or stay longer.
+    day_shifts = planner.day_shifts(conn, plan_date)
+    for gap in ansvar.gaps(conn, plan_date, day_shifts):
+        findings.append({"level": "alert", "kind": "ansvar_gap", "date": plan_date,
+                         "text": ansvar.describe_gap(conn, plan_date, day_shifts, gap)})
 
     # Absent people who are still assigned — must never reach the display.
     for row in conn.execute(
@@ -221,7 +228,8 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
 
     # On duty without a placement for some or all of the shift (weekdays, or
     # weekends when they are planned in full – D21, P6).
-    if day_type == "weekday" or choice["P6"] == "full":
+    planned = service.planned_categories(conn, plan_date)     # not night/weekend (R26)
+    if planned:
         covered: dict[str, list[tuple[dt.datetime, dt.datetime]]] = {}
         for row in conn.execute("SELECT employee_id, start, end FROM assignments WHERE plan_date = ?",
                                 (date_str,)):
@@ -232,6 +240,8 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
         names_by_id = {r["employee_id"]: r["display_name"] for r in conn.execute(
             "SELECT employee_id, display_name FROM employees")}
         for e, shift in shifts.items():
+            if shift["category"] not in planned:
+                continue                       # «fordeles etter behov» – not placed on purpose
             s_start = dt.datetime.combine(plan_date, domain.parse_time(shift["start"]))
             s_end = dt.datetime.combine(plan_date, domain.parse_time(shift["end"]))
             if s_end <= s_start:

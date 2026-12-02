@@ -184,8 +184,24 @@ def seed_rules(conn: sqlite3.Connection) -> dict[str, int]:
                WHERE rotation_swaps.edited = 0""",
             (r["swap_id"], r["name"], r["side_a"], r["side_b"],
              1 if r["active"].strip().lower() in ("yes", "ja", "1") else 0, r["notes"]))
+    groups = read_csv("shift_group_modes.csv")
+    for r in groups:
+        conn.execute(
+            """INSERT INTO shift_group_modes (category, mode, notes) VALUES (?, ?, ?)
+               ON CONFLICT(category) DO UPDATE SET mode = excluded.mode, notes = excluded.notes
+               WHERE shift_group_modes.edited = 0""", (r["category"], r["mode"], r["notes"]))
+    modes = read_csv("function_modes.csv")
+    seeded = {(r["function_id"], r["category"]) for r in modes}
+    for r in modes:
+        conn.execute(
+            """INSERT INTO function_modes (function_id, category, mode, notes) VALUES (?, ?, ?, ?)
+               ON CONFLICT(function_id, category) DO UPDATE SET mode = excluded.mode, notes = excluded.notes
+               WHERE function_modes.edited = 0""", (r["function_id"], r["category"], r["mode"], r["notes"]))
+    for row in conn.execute("SELECT function_id, category FROM function_modes WHERE edited = 0").fetchall():
+        if (row[0], row[1]) not in seeded:          # dropped from the seed and never edited here
+            conn.execute("DELETE FROM function_modes WHERE function_id = ? AND category = ?", tuple(row))
     return {"rotation_rules": len(rotation), "planner_settings": len(settings),
-            "rotation_swaps": len(swaps)}
+            "rotation_swaps": len(swaps), "shift_group_modes": len(groups), "function_modes": len(modes)}
 
 
 def seed_positions(conn: sqlite3.Connection) -> None:

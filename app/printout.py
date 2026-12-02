@@ -111,25 +111,16 @@ def day_sheet(conn: sqlite3.Connection, date: dt.date) -> dict:
                            "functions": present[c["zone_id"]]["functions"] if c["zone_id"] in present else []}
                           for c in columns]
 
-    crew = []
-    if status["day_kind"] == "weekend_holiday":
-        placed = {row["employee_id"] for row in rows}
-        for r in conn.execute(
-                """SELECT r.employee_id, e.display_name, COALESCE(r.start_override, s.start) AS start,
-                          COALESCE(r.end_override, s.end) AS end
-                   FROM roster r JOIN employees e ON e.employee_id = r.employee_id
-                   JOIN shift_codes s ON s.code = r.shift_code
-                   WHERE r.date = ? AND r.hold IS NULL AND s.utpost_code <> 'yes'
-                   ORDER BY e.display_name""", (date.isoformat(),)):
-            if r["employee_id"] not in placed:
-                crew.append({"name": r["display_name"], "span": f"{r['start']}–{r['end']}"})
+    # Nights and weekends (R26): only the ansvarsvakt is placed; the rest
+    # «fordeles etter behov», listed with their hours.
+    crew = [{"name": p["name"], "span": f"{p['start']}–{p['end']}"} for p in service.unplaced_crew(conn, date)]
 
     return {
         "date": date,
         "weekday": service.WEEKDAYS_NB[date.weekday()],
         "weekend": status["day_kind"] == "weekend_holiday",
         "published": status["status"] == "published",
-        "has_plan": bool(rows),
+        "has_plan": bool(rows) or service.plan_day_row(conn, date) is not None,
         "shifts": shifts,
         "columns": len(columns),
         "crew": crew,

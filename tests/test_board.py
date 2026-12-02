@@ -14,13 +14,14 @@ sys.path.insert(0, str(ROOT))
 from app import db, demo, importer, kiosk, planner, service  # noqa: E402
 
 MODEL_KEYS = {"now", "plan_date", "day_kind", "zones", "next_change", "arrivals", "adhoc_crew",
-              "day_info", "has_plan"}
+              "day_info", "has_plan", "ansvar_now"}
+ANSVAR_KEYS = {"display_name", "until"}
 ZONE_KEYS = {"zone_id", "name", "functions", "adhoc_zone", "optional"}
 FUNCTION_KEYS = {"function_name", "adhoc", "order", "people"}
-PERSON_KEYS = {"display_name", "next"}
+PERSON_KEYS = {"display_name", "next", "ansvar"}
 NEXT_KEYS = {"short_name", "zone_id", "zone_name", "time"}
 ARRIVAL_KEYS = {"display_name", "function_name", "zone_id"}
-CREW_KEYS = {"display_name", "hours"}
+CREW_KEYS = {"display_name", "hours", "ansvar"}
 # Everything the board template may refer to (besides loop variables).
 TEMPLATE_NAMES = MODEL_KEYS | {"preview", "theme", "zone", "fn", "person", "arrival", "loop"}
 
@@ -61,6 +62,8 @@ class BoardContentTest(unittest.TestCase):
                 self.assertLessEqual(set(arrival), ARRIVAL_KEYS)
             for person in model["adhoc_crew"]:
                 self.assertLessEqual(set(person), CREW_KEYS)
+            if model["ansvar_now"]:
+                self.assertEqual(set(model["ansvar_now"]), ANSVAR_KEYS)
 
     def test_the_board_template_uses_nothing_else(self):
         text = (ROOT / "app" / "templates" / "display.html").read_text(encoding="utf-8")

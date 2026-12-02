@@ -88,6 +88,21 @@
   <p class="muted">Ingen plan for denne dagen{% if not roster_count %} (og ingen vaktliste){% endif %}.</p>
 {% endif %}
 
+{% if ansvar %}
+  <div class="card ansvar-chain">
+    <strong>Ansvarsvakt</strong>
+    {% for hold in ansvar %}{% if not loop.first %} <span class="muted">→</span> {% endif %}<span class="ansvar-name">{{ hold.display_name }}</span>
+      <span class="muted small">{{ hold.start }}–{{ hold.end }}</span>{% endfor %}
+    <span class="muted small">· én om gangen; på dagtid driftskoordinatoren</span>
+  </div>
+{% endif %}
+{% if crew %}
+  <div class="card">
+    <strong>Fordeles etter behov</strong> <span class="muted small">(natt/helg – bare ansvarsvakten plasseres)</span>
+    <div class="crew-list">{% for p in crew %}<span class="crew-item">{{ p.name }} <span class="muted small">{{ p.start }}–{{ p.end }}</span></span>{% endfor %}</div>
+  </div>
+{% endif %}
+
 {% if visning == "blokker" %}
   {# ---- grouped by shift category, then time block ---- #}
   {% for category in categories %}

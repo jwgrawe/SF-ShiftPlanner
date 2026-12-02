@@ -3,7 +3,7 @@ uren_produksjon;uren;Produksjon, uren sone;Produksjon uren;remainder;yes;1;;;Def
 uren_daglige_rutiner;uren;Ansvar daglige rutiner (uren sone);Daglige rutiner;demand;yes;2;4;;
 uren_manuell_rengjoring;uren;Manuell rengjøring;Manuell rengjøring;demand;yes;3;5;;
 uren_gangen;uren;Gangen;Gangen;demand;yes;4;6;;
-ren_dk_ansvarsvakt;ren;DK/ansvarsvakt;DK/ansvarsvakt;demand;yes;5;1;"DK;DKK";"Sammenslått av Driftskoordinator og Ansvarsvakt (D41): sikrer én ansvarlig på vakt hele døgnet. DK-vaktkode (DK/DKK) prioriteres; ellers velges ansvarsvakt-kompetent"
+ren_dk_ansvarsvakt;ren;Driftskoordinator;Driftskoordinator;demand;yes;5;;"DK;DKK";"Bare den med DK/DKK-vaktkode (R26). Ansvarsvakten er ikke lenger en funksjon, men en markering på den som har ansvaret (D131) – på dagtid er det driftskoordinatoren. Id-en beholdes for gamle planer"
 ren_kontrollsone;ren;Kontrollsone;Kontrollsone;demand;yes;6;2;;
 ren_arbeidsbord;ren;Arbeidsbord/brikkelegging;Brikkelegging;remainder;yes;7;;;Default-funksjon for hele avdelingen – absorberer alle som ikke trengs andre steder, også om natten (D13/D14). 10 arbeidsbord, 8 generiske bordtyper – se worktable_types.csv (D18)
 ren_sterrad;ren;Sterrad;Sterrad;demand;yes;8;3;;Delt fra «Sterrad + poliklinikker/løspakk» (D43). Behovstall foreligger kun samlet – se Q20
