@@ -76,13 +76,11 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
     for c in columns:
         c["span"] = f"{short(c['start'])}–{short(c['end'])}"
 
-    def column_of(r) -> str | None:
-        a, _ = service._to_datetimes(date, r)
+    def columns_of(r) -> list[dict]:
+        """Every column of the person's group the segment overlaps (usually one)."""
+        a, b = service._to_datetimes(date, r)
         mine = [c for c in columns if c["category"] == r["shift_category"]]
-        for c in mine:
-            if c["start"] <= a < c["end"]:
-                return c["key"]
-        return mine[-1]["key"] if mine else None
+        return [c for c in mine if c["start"] < b and a < c["end"]] or mine[-1:]
 
     # -- rows: zone by zone; Arbeidsbord split into its worktable rows
     structure = planner.plan_structure(conn)
@@ -93,13 +91,12 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         "AND row_type IN ('function', 'function_group')")}
     demanded = {f for ids in demanded for f in (ids or "").split(";")}
     cells: dict[tuple[str, str], list[dict]] = defaultdict(list)
-    for r in rows:
-        key = column_of(r)
-        if key is None:
-            continue
+    for r, col in ((r, col) for r in rows for col in columns_of(r)):
+        key = col["key"]
         row_id = f"bord:{r['worktable_id']}" if r["function_id"] == remainder and r["worktable_id"] else r["function_id"]
-        col = next(c for c in columns if c["key"] == key)
         a, b = service._to_datetimes(date, r)
+        if any(p["employee_id"] == r["employee_id"] for p in cells[(row_id, key)]):
+            continue                                    # two segments in one half, same place: once
         cells[(row_id, key)].append({
             "assignment_id": r["assignment_id"], "employee_id": r["employee_id"],
             "name": r["display_name"], "hours": hours.get(r["employee_id"], f"{short(a)}–{short(b)}"),

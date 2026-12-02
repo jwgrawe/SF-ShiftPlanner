@@ -101,6 +101,10 @@ CREATE TABLE IF NOT EXISTS worktables (
     edited INTEGER NOT NULL DEFAULT 0);
 -- The ansvarsvakt (D131): who holds it when – a marking on top of the plan,
 -- one person at a time. locked = set by hand; the planner plans around it.
+-- The plan editor's undo (D135): the day as it was before each change.
+CREATE TABLE IF NOT EXISTS plan_edits (
+    edit_id INTEGER PRIMARY KEY, plan_date TEXT NOT NULL, at TEXT NOT NULL, label TEXT NOT NULL,
+    before TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ansvar_assignments (
     plan_date TEXT NOT NULL, employee_id TEXT NOT NULL REFERENCES employees(employee_id),
     start TEXT NOT NULL, end TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, source TEXT);

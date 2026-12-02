@@ -24,7 +24,8 @@
 
 <div class="actions">
   {% if has_plan %}
-    <a class="btn" href="/plan/dag/rediger?date={{ plan_date }}">Rediger planen</a>
+    <a class="btn" href="/plan/dag/rutenett?date={{ plan_date }}">Rediger planen</a>
+    <a class="btn secondary" href="/plan/dag/rediger?date={{ plan_date }}" title="Den gamle redigeringen: én nedtrekksliste per plassering">Rediger som liste</a>
     <a class="btn secondary" target="_blank" rel="noopener" href="/display?date={{ plan_date }}&time=10:00">Forhåndsvis tavle</a>
     <a class="btn secondary" href="/plan/utskrift?fra={{ plan_date }}&skriv=1">Skriv ut</a>
     {% if status == "draft" %}

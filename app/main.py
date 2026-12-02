@@ -22,12 +22,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
-from app import ansvar, applog, auth, checks, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
+from app import ansvar, applog, auth, checks, editor, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
 from app.hr_export import Rejected
 
 TZ = domain.TZ
@@ -395,6 +395,70 @@ def plan_edit(request: Request, date: str):
     return TEMPLATES.TemplateResponse(request, "plan_edit.html", model)
 
 
+def _grid_model(conn, plan_date: dt.date) -> dict:
+    """The plan editor (D135): the day grid plus what only managers see."""
+    grid = plangrid.build(conn, plan_date)
+    status = service.day_status(conn, plan_date)
+    return {
+        "g": grid, "x": editor.editor_extras(conn, plan_date, grid),
+        "plan_date": plan_date, "weekday": service.WEEKDAYS_NB[plan_date.weekday()],
+        "status": status["status"], "checks": checks.day_checks(conn, plan_date),
+        "undo": editor.last_edit(conn, plan_date),
+        "has_roster": bool(planner.day_roster(conn, plan_date)),
+        "prev_date": plan_date - dt.timedelta(days=1), "next_date": plan_date + dt.timedelta(days=1),
+        "is_today": plan_date == domain.operational_day(local_now()),
+    }
+
+
+@app.get("/plan/dag/rutenett", response_class=HTMLResponse)
+def plan_grid(request: Request, date: str):
+    plan_date = dt.date.fromisoformat(date)
+    conn = get_conn()
+    try:
+        model = _grid_model(conn, plan_date)
+    finally:
+        conn.close()
+    return TEMPLATES.TemplateResponse(request, "plan_grid.html", model)
+
+
+@app.post("/plan/dag/rutenett/endre")
+async def plan_grid_change(request: Request):
+    """One change from the editor; answers with the redrawn editor (JSON)."""
+    form = await request.form()
+    plan_date = dt.date.fromisoformat(str(form["date"]))
+    op = str(form.get("op", ""))
+    who, other = str(form.get("ansatt", "")), str(form.get("med", ""))
+    conn = get_conn()
+    try:
+        ok = True
+        try:
+            if op == "flytt":
+                message = editor.move(conn, plan_date, who, str(form.get("kolonne", "")), str(form.get("rad", "")),
+                                      whole=form.get("hele") == "1")
+            elif op == "bytt":
+                message = editor.swap(conn, plan_date, who, other)
+            elif op == "ansvar":
+                message = editor.set_ansvar(conn, plan_date, who)
+            elif op == "ansvar-forslag":
+                message = editor.reset_ansvar(conn, plan_date)
+            elif op in ("laas", "laas-opp"):
+                message = editor.set_lock(conn, plan_date, who, op == "laas")
+            elif op == "forslag":
+                message = editor.repropose(conn, plan_date)
+            elif op == "angre":
+                message = f"Angret: {editor.undo(conn, plan_date).rstrip('.')}."
+            else:
+                raise editor.EditError("Ukjent endring.")
+            applog.write(conn, "plan", f"Plan {plan_date:%d.%m.%Y} (rutenett): {message}")
+        except editor.EditError as error:
+            ok, message = False, str(error)
+        model = _grid_model(conn, plan_date)
+    finally:
+        conn.close()
+    html = TEMPLATES.get_template("_plan_editor.html").render(model)
+    return JSONResponse({"ok": ok, "message": message, "html": html})
+
+
 @app.post("/plan/generer")
 async def plan_generate(request: Request):
     form = await request.form()
@@ -473,6 +537,7 @@ async def plan_delete(request: Request):
         with conn:
             conn.execute("DELETE FROM assignments WHERE plan_date = ?", (plan_date.isoformat(),))
             conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ?", (plan_date.isoformat(),))
+            conn.execute("DELETE FROM plan_edits WHERE plan_date = ?", (plan_date.isoformat(),))
             conn.execute("DELETE FROM plan_days WHERE plan_date = ?", (plan_date.isoformat(),))
             applog.log(conn, "plan", f"Utkast slettet: {plan_date:%d.%m.%Y}.")
     finally:

@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Rediger {{ weekday|lower }} {{ plan_date.strftime("%d.%m") }} – SF-Planlegger{% endblock %}
+{% block content %}
+<h1>Rediger plan – {{ weekday }} {{ plan_date.strftime("%d.%m.%Y") }}
+  {% if status == "published" %}<span class="badge published">publisert</span>
+  {% elif status == "draft" %}<span class="badge draft">utkast</span>{% endif %}</h1>
+<p>
+  <a href="/plan/dag/rutenett?date={{ prev_date }}">&larr; forrige dag</a> ·
+  <a href="/plan/dag?date={{ plan_date }}">tilbake til dagen</a> ·
+  <a href="/plan/utskrift?fra={{ plan_date }}&tilbake=/plan/dag/rutenett?date={{ plan_date }}">utskrift</a> ·
+  <a href="/plan/dag/rutenett?date={{ next_date }}">neste dag &rarr;</a>
+</p>
+<p class="muted small pe-help"><strong>Dra</strong> et navn til en annen rad for å flytte personen (den halvdelen av vakten –
+  du får tilbud om å ta hele vakten etterpå). <strong>Dobbeltklikk</strong> et navn for å bytte plass med en annen hele dagen,
+  gjøre personen til ansvarsvakt eller låse plasseringen. Hold musen over et navn for å se personen i hele planen.
+  Alt lagres med en gang og kan angres.</p>
+
+<div id="pe-wrap">{% include "_plan_editor.html" %}</div>
+<div id="pe-toast" class="pe-toast" hidden></div>
+<div id="pe-menu" class="pe-menu" hidden></div>
+
+<script>
+(function () {
+  var wrap = document.getElementById("pe-wrap");
+  var toast = document.getElementById("pe-toast");
+  var menu = document.getElementById("pe-menu");
+  var drag = null, toastTimer = null;
+
+  function date() { return document.getElementById("pe").dataset.date; }
+
+  function showToast(text, ok, action) {
+    toast.innerHTML = "";
+    toast.className = "pe-toast " + (ok ? "ok" : "bad");
+    var span = document.createElement("span"); span.textContent = text; toast.appendChild(span);
+    if (action) {
+      var b = document.createElement("button"); b.type = "button"; b.className = "btn small";
+      b.textContent = action.label; b.onclick = function () { hideToast(); action.run(); };
+      toast.appendChild(b);
+    }
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, action ? 9000 : 4500);
+  }
+  function hideToast() { toast.hidden = true; }
+
+  function send(fields, after) {
+    var body = new URLSearchParams(fields); body.set("date", date());
+    wrap.classList.add("pe-busy");
+    fetch("/plan/dag/rutenett/endre", { method: "POST", body: body, credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        wrap.innerHTML = res.html;
+        wrap.classList.remove("pe-busy");
+        showToast(res.message, res.ok, res.ok && after ? after() : null);
+      })
+      .catch(function () {
+        wrap.classList.remove("pe-busy");
+        showToast("Fikk ikke kontakt med planleggeren – prøv igjen.", false);
+      });
+  }
+
+  // ---- toolbar
+  wrap.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-op]");
+    if (!b || b.disabled) return;
+    if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
+    send({ op: b.dataset.op });
+  });
+  document.addEventListener("keydown", function (e) {           // a courtesy; everything works by mouse
+    if ((e.ctrlKey || e.metaKey) && e.key === "z" && !/INPUT|TEXTAREA/.test(e.target.tagName)) {
+      if (document.getElementById("pe").dataset.undo) { e.preventDefault(); send({ op: "angre" }); }
+    }
+    if (e.key === "Escape") closeMenu();
+  });
+
+  // ---- the same person everywhere
+  wrap.addEventListener("mouseover", function (e) {
+    var chip = e.target.closest(".pe-chip");
+    wrap.querySelectorAll(".pe-same").forEach(function (c) { c.classList.remove("pe-same"); });
+    if (chip) wrap.querySelectorAll('.pe-chip[data-emp="' + chip.dataset.emp + '"]')
+      .forEach(function (c) { c.classList.add("pe-same"); });
+  });
+
+  // ---- drag and drop
+  wrap.addEventListener("dragstart", function (e) {
+    var chip = e.target.closest(".pe-chip");
+    if (!chip) return;
+    closeMenu();
+    drag = { emp: chip.dataset.emp, col: chip.dataset.col, cat: chip.dataset.cat, name: chip.dataset.name,
+             can: chip.dataset.can, from: chip.closest("td").dataset.row };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", chip.dataset.name);
+    chip.classList.add("pe-dragging");
+    wrap.querySelectorAll("td.pe-cell").forEach(function (td) {
+      if (td.dataset.cat !== drag.cat) td.classList.add("pe-no");
+      else if (drag.can.indexOf(" " + td.dataset.fn + " ") < 0) td.classList.add("pe-nocomp");
+      else td.classList.add("pe-ok");
+    });
+  });
+  wrap.addEventListener("dragend", function () {
+    drag = null;
+    wrap.querySelectorAll(".pe-dragging").forEach(function (c) { c.classList.remove("pe-dragging"); });
+    wrap.querySelectorAll("td.pe-cell").forEach(function (td) { td.classList.remove("pe-no", "pe-ok", "pe-nocomp", "pe-over"); });
+  });
+  wrap.addEventListener("dragover", function (e) {
+    var td = e.target.closest("td.pe-cell");
+    if (!drag || !td || td.dataset.cat !== drag.cat) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    wrap.querySelectorAll(".pe-over").forEach(function (c) { if (c !== td) c.classList.remove("pe-over"); });
+    td.classList.add("pe-over");
+  });
+  wrap.addEventListener("drop", function (e) {
+    var td = e.target.closest("td.pe-cell");
+    if (!drag || !td || td.dataset.cat !== drag.cat) return;
+    e.preventDefault();
+    var d = drag, row = td.dataset.row, col = td.dataset.col;
+    if (row === d.from && col === d.col) return;
+    if (d.can.indexOf(" " + td.dataset.fn + " ") < 0 &&
+        !confirm(d.name + " har ikke registrert kompetanse for «" + td.dataset.label + "». Flytte likevel?")) return;
+    var halves = wrap.querySelectorAll('td.pe-cell[data-row="' + row + '"][data-cat="' + d.cat + '"]').length > 1;
+    send({ op: "flytt", ansatt: d.emp, kolonne: col, rad: row }, function () {
+      return halves ? { label: "Hele vakten", run: function () {
+        send({ op: "flytt", ansatt: d.emp, kolonne: col, rad: row, hele: "1" });
+      } } : null;
+    });
+  });
+
+  // ---- double-click menu
+  function closeMenu() { menu.hidden = true; menu.innerHTML = ""; }
+  document.addEventListener("click", function (e) { if (!menu.contains(e.target)) closeMenu(); });
+  function item(label, run, cls) {
+    var b = document.createElement("button"); b.type = "button"; b.className = "pe-mi" + (cls ? " " + cls : "");
+    b.textContent = label; b.onclick = function (e) { e.stopPropagation(); run(); };
+    menu.appendChild(b); return b;
+  }
+  wrap.addEventListener("dblclick", function (e) {
+    var chip = e.target.closest(".pe-chip");
+    if (!chip) return;
+    e.preventDefault();
+    var emp = chip.dataset.emp, name = chip.dataset.name, locked = chip.dataset.locked === "1";
+    menu.innerHTML = "";
+    var h = document.createElement("div"); h.className = "pe-mh";
+    h.innerHTML = "<b></b> <small></small>"; h.querySelector("b").textContent = name;
+    h.querySelector("small").textContent = chip.dataset.hours; menu.appendChild(h);
+    item("Gjør til ansvarsvakt (hele vakten)", function () { closeMenu(); send({ op: "ansvar", ansatt: emp }); });
+    item(locked ? "Lås opp plasseringen" : "Lås plasseringen", function () {
+      closeMenu(); send({ op: locked ? "laas-opp" : "laas", ansatt: emp });
+    });
+    var seen = {}, partners = [];
+    wrap.querySelectorAll('.pe-chip[data-cat="' + chip.dataset.cat + '"]').forEach(function (c) {
+      if (c.dataset.emp !== emp && !seen[c.dataset.emp]) {
+        seen[c.dataset.emp] = 1;
+        partners.push({ emp: c.dataset.emp, name: c.dataset.name, hours: c.dataset.hours });
+      }
+    });
+    partners.sort(function (a, b) { return a.name.localeCompare(b.name, "nb"); });
+    if (partners.length) {
+      var sub = document.createElement("div"); sub.className = "pe-sub"; sub.hidden = true;
+      item("Bytt plass med … (hele dagen)", function () { sub.hidden = !sub.hidden; }, "pe-mi-open");
+      partners.forEach(function (p) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "pe-mi";
+        b.innerHTML = "<b></b> <small></small>"; b.querySelector("b").textContent = p.name;
+        b.querySelector("small").textContent = p.hours;
+        b.onclick = function (e) { e.stopPropagation(); closeMenu(); send({ op: "bytt", ansatt: emp, med: p.emp }); };
+        b.onmouseenter = function () {
+          wrap.querySelectorAll('.pe-chip[data-emp="' + p.emp + '"]').forEach(function (c) { c.classList.add("pe-same"); });
+        };
+        b.onmouseleave = function () {
+          wrap.querySelectorAll('.pe-chip[data-emp="' + p.emp + '"]').forEach(function (c) { c.classList.remove("pe-same"); });
+        };
+        sub.appendChild(b);
+      });
+      menu.appendChild(sub);
+    }
+    item("Lukk", closeMenu, "pe-mi-close");
+    menu.hidden = false;
+    var x = Math.min(e.clientX + 4, window.innerWidth - menu.offsetWidth - 8);
+    var y = Math.min(e.clientY + 4, window.innerHeight - Math.min(menu.offsetHeight, 420) - 8);
+    menu.style.left = Math.max(8, x) + "px"; menu.style.top = Math.max(8, y) + "px";
+  });
+})();
+</script>
+{% endblock %}

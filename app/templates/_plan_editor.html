@@ -1,0 +1,100 @@
+{# The plan editor's body (D135) – rendered on the page and again after every
+   change. The grid looks like the printout (_plangrid.html) with handles for
+   editing; the extra marks (counts, locks, competency) are for managers only. #}
+<div id="pe" data-date="{{ plan_date }}" data-undo="{{ undo or '' }}">
+  <div class="pe-toolbar">
+    <button class="btn" type="button" data-op="angre" {% if not undo %}disabled{% endif %}
+            title="{% if undo %}Angre: {{ undo }}{% else %}Ingenting å angre{% endif %}">↶ Angre{% if undo %} <span class="pe-undo">{{ undo }}</span>{% endif %}</button>
+    {% if has_roster %}<button class="btn secondary" type="button" data-op="forslag"
+            data-confirm="Lage et nytt forslag for dagen? Låste plasseringer (🔒) beholdes. Kan angres.">Nytt forslag</button>{% endif %}
+    {% if g.ansvar %}<button class="btn secondary" type="button" data-op="ansvar-forslag"
+            data-confirm="Sette opp ansvarsvakten etter reglene igjen? Det du har valgt selv forsvinner. Kan angres.">Ansvarsvakt etter reglene</button>{% endif %}
+    <span class="pe-legend muted small">
+      <span class="pe-key pe-key-ansvar">Rødt</span> ansvarsvakt ·
+      🔒 låst (beholdes ved nytt forslag) ·
+      <span class="pe-key pe-key-manual">●</span> endret for hånd ·
+      <span class="pe-badge short">−1</span>/<span class="pe-badge over">+1</span> for få / for mange
+    </span>
+  </div>
+  {% if status == "published" %}
+    <p class="note pe-published">Planen er <strong>publisert</strong>{% if is_today %} og vises på tavlen nå{% endif %} –
+      endringer du gjør her vises der med en gang.</p>
+  {% endif %}
+
+  {% if not g.columns and not g.crew %}
+    <p class="muted">Ingen plan for denne dagen{% if not has_roster %} (og ingen vaktliste){% endif %}.</p>
+  {% endif %}
+
+  <div class="pe-layout">
+  {% if g.columns %}
+  <div class="pe-main">
+  <table class="pg pe-grid">
+    <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
+    <thead>
+      <tr class="pg-groups"><th></th>
+        {% for c in g.columns %}{% if loop.first or c.category != g.columns[loop.index0 - 1].category %}
+          <th colspan="{{ g.columns|selectattr('category', 'equalto', c.category)|list|length }}" class="pg-group">{{ c.group }}</th>
+        {% endif %}{% endfor %}</tr>
+      <tr class="pg-halves"><th></th>
+        {% for c in g.columns %}<th class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.span }}</th>{% endfor %}</tr>
+    </thead>
+    {% for zone in g.zones %}
+    <tbody class="pg-zone {{ zone.zone_id }}">
+      <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}</th>
+        {% for c in g.columns %}{% set zc = x.zone_counts.get(zone.zone_id ~ '|' ~ c.key) %}
+          <th class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
+        {% endfor %}</tr>
+      {% for row in zone.rows %}
+      <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% endif %}">
+        <th class="pg-label">{{ row.label }}</th>
+        {% for c in g.columns %}
+          {% set people = row.cells[c.key] %}{% set count = x.counts.get(row.row_id ~ '|' ~ c.key) %}
+          <td class="pe-cell{% if c.half == '' or c.key.endswith(':1') %} pg-groupend{% endif %}"
+              data-row="{{ row.row_id }}" data-fn="{{ row.function_id }}" data-col="{{ c.key }}" data-cat="{{ c.category }}"
+              data-label="{{ row.label }}">
+            {% if count %}<span class="pe-badge {{ count.state }}" title="{{ count.tip }}">{{ count.badge }}</span>{% endif %}
+            {% for p in people %}{% set info = x.people.get(p.employee_id, {}) %}
+              <div class="pg-p pe-chip{% if p.ansvar %} pg-ansvar{% endif %}" draggable="true"
+                   data-emp="{{ p.employee_id }}" data-col="{{ c.key }}" data-cat="{{ c.category }}"
+                   data-name="{{ p.name }}" data-hours="{{ p.hours }}" data-locked="{{ 1 if info.locked else 0 }}"
+                   data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b> <small>{{ p.hours }}</small>{% if info.locked %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
+            {% endfor %}
+            {% if not people and row.behov[c.key] %}<div class="pg-behov">etter behov</div>{% endif %}
+          </td>
+        {% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+    {% endfor %}
+  </table>
+  </div>
+  {% endif %}
+
+  <aside class="pe-side">
+    {% set gaps = checks|selectattr('kind', 'equalto', 'ansvar_gap')|list %}
+    {% if g.ansvar or gaps %}
+    <section class="pg-box pg-ansvarbox"><h2>Ansvarsvakt</h2>
+      <ul>{% for a in g.ansvar %}<li><b>{{ a.name }}</b> <small>{{ a.span }}</small></li>{% endfor %}</ul>
+      {% for f in gaps %}<p class="pe-gap">{{ f.text }}</p>{% endfor %}
+      <p class="muted small pe-hint">Dobbeltklikk et navn for å gjøre personen til ansvarsvakt.</p>
+    </section>
+    {% endif %}
+    {% if g.crew %}
+    <section class="pg-box"><h2>{% if g.columns %}Nattevakt{% else %}På jobb i dag{% endif %} <span>fordeles etter behov</span></h2>
+      <ul>{% for p in g.crew %}<li class="{% if p.ansvar %}pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}{% if g.columns and p.category != "Nattevakt" %} · {{ p.category }}{% endif %}</small></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% if g.utpost %}
+    <section class="pg-box"><h2>Utposter</h2>
+      <ul>{% for p in g.utpost %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+    {% set rest = checks|rejectattr('kind', 'equalto', 'ansvar_gap')|rejectattr('kind', 'equalto', 'draft')|list %}
+    {% if rest %}
+    <section class="pg-box pe-checks"><h2>Trenger oppmerksomhet</h2>
+      <ul class="warn-list">{% for f in rest %}<li class="{{ f.level }}">{{ f.text }}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </aside>
+  </div>
+</div>

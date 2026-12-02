@@ -99,7 +99,17 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
    its real time is entered; for partial leave the shift's usual time is
    offered to adjust. Absence and leave codes on their own («SE», «PLB») just
    mean the person is away – the app keeps no record of which code (D125).
-4. **Print the plan to hang up** (until the board screen is in place):
+4. **Adjust the plan** with the mouse: a day's plan → **Rediger planen**
+   shows the day as the printed grid. Drag a name to another row to move
+   that half of the shift (a «Hele vakten» button follows to take the whole
+   shift); double-click a name to swap places with someone for the whole
+   day, make them the ansvarsvakt or lock/unlock them. While dragging, rows
+   they lack competency for turn red; small badges show too few (−1) or too
+   many (+1) against Bemanning; hovering a name lights the person up across
+   the plan. Every change is saved at once, locked against new proposals,
+   and can be undone (↶ Angre, Ctrl+Z). The old list editor is still there
+   as «Rediger som liste».
+5. **Print the plan to hang up** (until the board screen is in place):
    «I dag» has **Skriv ut i dag** / **Skriv ut i morgen**, a day's plan has
    **Skriv ut**, and the week view has **Skriv ut uken** (one page per day).
    Each day is one landscape sheet – **A3** for the wall (switch to **A4**

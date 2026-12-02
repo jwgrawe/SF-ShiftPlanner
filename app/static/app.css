@@ -857,3 +857,58 @@ table.bm-grid th, table.bm-grid td { padding: 0; text-align: center; }
 .bm-num { font: inherit; width: 4rem; padding: 0.25rem 0.4rem; }
 .bm-grip { cursor: grab; color: var(--ink-faint); font-size: 1.1rem; text-align: center; }
 .bm-tables tr.bm-new .bm-grip { cursor: default; }
+
+/* ------------------------------------------------------- the plan editor (D135) */
+.pe-help { max-width: 70rem; }
+.pe-toolbar { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin: 0.4rem 0 0.6rem; }
+.pe-toolbar .pe-undo { font-weight: 400; opacity: 0.85; font-size: 0.85em; max-width: 16rem; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
+.pe-legend { margin-left: auto; }
+.pe-key-ansvar { color: #b3261e; font-weight: 700; }
+.pe-key-manual, .pe-manual { color: var(--accent); }
+.pe-published { margin: 0 0 0.6rem; }
+.pe-layout { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 1rem; align-items: start; }
+@media (max-width: 1100px) { .pe-layout { grid-template-columns: minmax(0, 1fr); } }
+.pe-main { overflow-x: auto; background: #fff; border-radius: 6px; }
+.pe-side { display: flex; flex-direction: column; gap: 0.6rem; position: sticky; top: 0.5rem; }
+.pe-side .pg-box { background: var(--surface); color: var(--ink); }
+.pe-side .pg-box h2 { color: var(--ink-strong, inherit); }
+.pe-gap { margin: 0.4rem 0 0; color: #b3261e; font-weight: 600; font-size: 0.9rem; }
+.pe-hint { margin: 0.4rem 0 0; }
+.pe-checks .warn-list { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; }
+table.pe-grid { min-width: 62rem; font-size: 0.95rem; }
+table.pe-grid td.pe-cell { position: relative; min-height: 1.6rem; height: 1.8rem; transition: background-color 0.1s; }
+.pe-chip { cursor: grab; border-radius: 4px; padding: 0 0.2rem; margin: 0 -0.2rem; user-select: none; }
+.pe-chip:hover { background: rgba(13, 22, 27, 0.07); }
+.pe-chip.pe-same { background: #ffe9a8; box-shadow: 0 0 0 1px #c99a1a inset; }
+.pe-chip.pe-dragging { opacity: 0.4; }
+.pe-lock { font-size: 0.75em; margin-left: 0.2rem; }
+.pe-manual { font-size: 0.7em; margin-left: 0.2rem; vertical-align: super; }
+td.pe-cell.pe-no { background: repeating-linear-gradient(135deg, #f1f3f4, #f1f3f4 4px, #e6e9eb 4px, #e6e9eb 8px) !important; }
+td.pe-cell.pe-ok { background: #eaf6ee !important; }
+td.pe-cell.pe-nocomp { background: #fbeee9 !important; }
+td.pe-cell.pe-over { outline: 2px solid #2b7a4b; outline-offset: -2px; }
+td.pe-cell.pe-nocomp.pe-over { outline-color: #b3261e; }
+.pe-badge { float: right; font-size: 0.72rem; font-weight: 800; border-radius: 999px; padding: 0 0.4rem;
+  line-height: 1.35; margin-left: 0.2rem; cursor: help; }
+.pe-badge.short { background: #b3261e; color: #fff; }
+.pe-badge.over { background: #e8b64c; color: #3d2c05; }
+.pe-zonehead th .pe-badge, .pe-legend .pe-badge { float: none; }
+#pe-wrap.pe-busy { opacity: 0.6; pointer-events: none; }
+.pe-toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); z-index: 50;
+  display: flex; gap: 0.8rem; align-items: center; padding: 0.6rem 0.9rem; border-radius: 8px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); font-weight: 600; max-width: 90vw; }
+.pe-toast.ok { background: #17242b; color: #fff; }
+.pe-toast.bad { background: #b3261e; color: #fff; }
+.pe-toast .btn { padding: 0.25rem 0.7rem; }
+.pe-menu { position: fixed; z-index: 60; min-width: 15rem; max-width: 22rem; max-height: 26rem; overflow-y: auto;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22); padding: 0.3rem; }
+.pe-mh { padding: 0.35rem 0.6rem 0.45rem; border-bottom: 1px solid var(--line); margin-bottom: 0.2rem; }
+.pe-mh small, .pe-mi small { color: var(--ink-faint, #5a6b74); }
+.pe-mi { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0.4rem 0.6rem;
+  border-radius: 5px; font: inherit; color: inherit; cursor: pointer; }
+.pe-mi:hover { background: var(--surface-2, #eef2f4); }
+.pe-mi-open::after { content: " ▾"; color: var(--ink-faint, #5a6b74); }
+.pe-sub { margin: 0 0 0.2rem 0.8rem; border-left: 2px solid var(--line); }
+.pe-mi-close { color: var(--ink-faint, #5a6b74); border-top: 1px solid var(--line); border-radius: 0; margin-top: 0.2rem; }

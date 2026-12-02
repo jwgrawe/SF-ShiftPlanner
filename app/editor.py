@@ -1,0 +1,367 @@
+"""The plan editor (R26, D135): changes made on the day grid (app.plangrid).
+
+Every change is saved at once and can be undone: before each one the day's
+assignments and ansvarsvakt holds are stored as a snapshot (plan_edits), and
+«Angre» puts the last one back. What a manager changes is locked, so a new
+proposal keeps it (D22), and the day is marked as edited by hand.
+
+The operations work on the grid's columns – a shift group's half before or
+after its rotation time. A segment that runs across a column edge is split
+there first, so a change to one half leaves the other half as it was.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sqlite3
+
+from app import ansvar, domain, planner, plangrid, service
+
+KEEP_UNDO = 30          # snapshots kept per day
+
+
+class EditError(ValueError):
+    """A change the editor can't make (shown to the manager as is)."""
+
+
+# ------------------------------------------------------------------ undo
+def _snapshot(conn: sqlite3.Connection, date: dt.date) -> str:
+    d = date.isoformat()
+    return json.dumps({
+        "assignments": [dict(r) for r in conn.execute(
+            "SELECT employee_id, function_id, worktable_id, start, end, locked, source, note "
+            "FROM assignments WHERE plan_date = ? ORDER BY assignment_id", (d,))],
+        "ansvar": [dict(r) for r in conn.execute(
+            "SELECT employee_id, start, end, locked, source FROM ansvar_assignments WHERE plan_date = ?", (d,))],
+    })
+
+
+def _remember(conn: sqlite3.Connection, date: dt.date, label: str) -> None:
+    d = date.isoformat()
+    conn.execute("INSERT INTO plan_edits (plan_date, at, label, before) VALUES (?, ?, ?, ?)",
+                 (d, domain.local_now().isoformat(timespec="seconds"), label, _snapshot(conn, date)))
+    conn.execute("""DELETE FROM plan_edits WHERE plan_date = ? AND edit_id NOT IN (
+                        SELECT edit_id FROM plan_edits WHERE plan_date = ? ORDER BY edit_id DESC LIMIT ?)""",
+                 (d, d, KEEP_UNDO))
+
+
+def last_edit(conn: sqlite3.Connection, date: dt.date) -> str | None:
+    row = conn.execute("SELECT label FROM plan_edits WHERE plan_date = ? ORDER BY edit_id DESC LIMIT 1",
+                       (date.isoformat(),)).fetchone()
+    return row["label"] if row else None
+
+
+def undo(conn: sqlite3.Connection, date: dt.date) -> str:
+    d = date.isoformat()
+    row = conn.execute("SELECT * FROM plan_edits WHERE plan_date = ? ORDER BY edit_id DESC LIMIT 1", (d,)).fetchone()
+    if row is None:
+        raise EditError("Det er ingenting å angre.")
+    before = json.loads(row["before"])
+    with conn:
+        conn.execute("DELETE FROM assignments WHERE plan_date = ?", (d,))
+        conn.executemany(
+            "INSERT INTO assignments (plan_date, employee_id, function_id, worktable_id, start, end, locked, source, note) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(d, a["employee_id"], a["function_id"], a["worktable_id"], a["start"], a["end"], a["locked"],
+              a["source"], a["note"]) for a in before["assignments"]])
+        conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ?", (d,))
+        conn.executemany(
+            "INSERT INTO ansvar_assignments (plan_date, employee_id, start, end, locked, source) VALUES (?, ?, ?, ?, ?, ?)",
+            [(d, h["employee_id"], h["start"], h["end"], h["locked"], h["source"]) for h in before["ansvar"]])
+        conn.execute("DELETE FROM plan_edits WHERE edit_id = ?", (row["edit_id"],))
+    return row["label"]
+
+
+def _touched(conn: sqlite3.Connection, date: dt.date) -> None:
+    conn.execute("UPDATE plan_days SET manually_edited = 1 WHERE plan_date = ?", (date.isoformat(),))
+
+
+# ------------------------------------------------------------------ columns and segments
+def _columns(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
+    return {c["key"]: c for c in plangrid.build(conn, date)["columns"]}
+
+
+def _segments(conn: sqlite3.Connection, date: dt.date, employee_id: str,
+              column: dict) -> list[sqlite3.Row]:
+    """The person's assignments inside the column, split at its edges first."""
+    d = date.isoformat()
+    out = []
+    shift = planner.day_shifts(conn, date).get(employee_id)
+    if shift is None or shift["category"] != column["category"]:
+        return out                                      # not their shift group's column
+    for row in conn.execute("SELECT * FROM assignments WHERE plan_date = ? AND employee_id = ? ORDER BY start",
+                            (d, employee_id)).fetchall():
+        a, b = service._to_datetimes(date, row)
+        if b <= column["start"] or a >= column["end"]:
+            continue
+        for cut in (column["start"], column["end"]):
+            if a < cut < b:
+                conn.execute("UPDATE assignments SET end = ? WHERE assignment_id = ?",
+                             (cut.strftime("%H:%M"), row["assignment_id"]))
+                conn.execute(
+                    "INSERT INTO assignments (plan_date, employee_id, function_id, worktable_id, start, end, locked, source, note) "
+                    "SELECT plan_date, employee_id, function_id, worktable_id, ?, ?, locked, source, note "
+                    "FROM assignments WHERE assignment_id = ?",
+                    (cut.strftime("%H:%M"), b.strftime("%H:%M"), row["assignment_id"]))
+        for r in conn.execute("SELECT * FROM assignments WHERE plan_date = ? AND employee_id = ? ORDER BY start",
+                              (d, employee_id)):
+            a2, b2 = service._to_datetimes(date, r)
+            if column["start"] <= a2 and b2 <= column["end"] and r["assignment_id"] not in {x["assignment_id"] for x in out}:
+                out.append(r)
+    return out
+
+
+def _merge(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> None:
+    """Join back-to-back segments with the same placement (tidy after splits)."""
+    rows = conn.execute("SELECT * FROM assignments WHERE plan_date = ? AND employee_id = ? ORDER BY start",
+                        (date.isoformat(), employee_id)).fetchall()
+    rows = sorted(rows, key=lambda r: service._to_datetimes(date, r)[0])
+    keep = None
+    rotations = {t.strftime("%H:%M") for t in service.rotation_times(conn).values() if t}
+    for r in rows:
+        if (keep is not None and keep["end"] == r["start"] and keep["function_id"] == r["function_id"]
+                and keep["worktable_id"] == r["worktable_id"] and r["start"] not in rotations):
+            conn.execute("UPDATE assignments SET end = ? WHERE assignment_id = ?", (r["end"], keep["assignment_id"]))
+            conn.execute("DELETE FROM assignments WHERE assignment_id = ?", (r["assignment_id"],))
+            keep = dict(keep, end=r["end"])
+        else:
+            keep = dict(r)
+
+
+def _name(conn: sqlite3.Connection, employee_id: str) -> str:
+    row = conn.execute("SELECT display_name FROM employees WHERE employee_id = ?", (employee_id,)).fetchone()
+    if row is None:
+        raise EditError("Ukjent ansatt.")
+    return row["display_name"]
+
+
+def _row_target(conn: sqlite3.Connection, row_id: str) -> tuple[str, str | None, str]:
+    """A grid row → (function_id, worktable_id, label)."""
+    if row_id.startswith("bord:"):
+        table = conn.execute("SELECT * FROM worktables WHERE row_id = ?", (row_id[5:],)).fetchone()
+        if table is None:
+            raise EditError("Ukjent arbeidsbord.")
+        return planner.plan_structure(conn)["remainder"], table["row_id"], table["name"]
+    fn = conn.execute("SELECT * FROM functions WHERE function_id = ? AND active = 'yes'", (row_id,)).fetchone()
+    if fn is None:
+        raise EditError("Ukjent funksjon.")
+    return fn["function_id"], None, fn["name"]
+
+
+# ------------------------------------------------------------------ operations
+def move(conn: sqlite3.Connection, date: dt.date, employee_id: str, column_key: str, row_id: str,
+         whole: bool = False) -> str:
+    """Put the person on another row – in this half of the shift, or the whole shift."""
+    columns = _columns(conn, date)
+    column = columns.get(column_key)
+    if column is None:
+        raise EditError("Ukjent kolonne.")
+    function_id, worktable_id, label = _row_target(conn, row_id)
+    name = _name(conn, employee_id)
+    targets = [c for c in columns.values() if c["category"] == column["category"]] if whole else [column]
+    with conn:
+        _remember(conn, date, f"{name} til {label}{' (hele vakten)' if whole else ''}")
+        moved = 0
+        for c in targets:
+            for seg in _segments(conn, date, employee_id, c):
+                conn.execute("UPDATE assignments SET function_id = ?, worktable_id = ?, locked = 1, source = 'manuell' "
+                             "WHERE assignment_id = ?", (function_id, worktable_id, seg["assignment_id"]))
+                moved += 1
+        if not moved:
+            raise EditError(f"{name} er ikke på jobb i {column['group'].lower()} {column['span']}.")
+        _merge(conn, date, employee_id)
+        _touched(conn, date)
+    half = "" if whole or not column["half"] else f" ({column['span']})"
+    return f"{name} er flyttet til {label}{half}."
+
+
+def swap(conn: sqlite3.Connection, date: dt.date, first: str, second: str) -> str:
+    """Swap two people's placements for the whole day, column by column."""
+    if first == second:
+        raise EditError("Velg en annen ansatt å bytte med.")
+    a_name, b_name = _name(conn, first), _name(conn, second)
+    with conn:
+        _remember(conn, date, f"Bytte {a_name} ↔ {b_name}")
+        swapped = 0
+        for column in _columns(conn, date).values():
+            mine, theirs = _segments(conn, date, first, column), _segments(conn, date, second, column)
+            if not mine or not theirs:
+                continue
+            place_a = (mine[0]["function_id"], mine[0]["worktable_id"])
+            place_b = (theirs[0]["function_id"], theirs[0]["worktable_id"])
+            for segs, (fn, wt) in ((mine, place_b), (theirs, place_a)):
+                for seg in segs:
+                    conn.execute("UPDATE assignments SET function_id = ?, worktable_id = ?, locked = 1, "
+                                 "source = 'manuell' WHERE assignment_id = ?", (fn, wt, seg["assignment_id"]))
+            swapped += 1
+        if not swapped:
+            raise EditError(f"{a_name} og {b_name} er ikke på jobb samtidig.")
+        _merge(conn, date, first)
+        _merge(conn, date, second)
+        _touched(conn, date)
+    return f"{a_name} og {b_name} har byttet plass."
+
+
+def swap_partners(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> list[dict]:
+    """Whom the person can swap with: the others placed in the same shift group."""
+    shifts = planner.day_shifts(conn, date)
+    me = shifts.get(employee_id)
+    if me is None:
+        return []
+    spans = ansvar.spans(date, shifts)
+    a, b = spans[employee_id]
+    placed = {r[0] for r in conn.execute("SELECT DISTINCT employee_id FROM assignments WHERE plan_date = ?",
+                                         (date.isoformat(),))}
+    out = []
+    for e, (x, y) in spans.items():
+        if e != employee_id and e in placed and x < b and a < y and shifts[e]["category"] == me["category"]:
+            out.append({"employee_id": e, "name": _name(conn, e), "same": (x, y) == (a, b),
+                        "hours": f"{plangrid.short(x)}–{plangrid.short(y)}"})
+    return sorted(out, key=lambda p: (not p["same"], p["name"].lower()))
+
+
+def set_ansvar(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> str:
+    """Make the person the ansvarsvakt for their whole shift (inside the day's
+    window); the rest of the chain is planned around it again."""
+    shifts = planner.day_shifts(conn, date)
+    if employee_id not in shifts:
+        raise EditError("Personen er ikke på jobb denne dagen.")
+    name = _name(conn, employee_id)
+    spans = ansvar.spans(date, shifts)
+    a, b = spans[employee_id]
+    d = date.isoformat()
+    with conn:
+        _remember(conn, date, f"{name} som ansvarsvakt")
+        # earlier locked holds give way where they overlap
+        for h in conn.execute("SELECT rowid, * FROM ansvar_assignments WHERE plan_date = ? AND locked = 1", (d,)).fetchall():
+            x = dt.datetime.combine(date, domain.parse_time(h["start"]))
+            if x.time() < domain.OPERATIONAL_DAY_START:
+                x += dt.timedelta(days=1)
+            y = dt.datetime.combine(date, domain.parse_time(h["end"]))
+            if y <= x:
+                y += dt.timedelta(days=1)
+            if y <= a or x >= b:
+                continue
+            conn.execute("DELETE FROM ansvar_assignments WHERE rowid = ?", (h["rowid"],))
+            for s, e in ((x, min(y, a)), (max(x, b), y)):
+                if s < e:
+                    conn.execute("INSERT INTO ansvar_assignments (plan_date, employee_id, start, end, locked, source) "
+                                 "VALUES (?, ?, ?, ?, 1, ?)", (d, h["employee_id"], s.strftime("%H:%M"),
+                                                               e.strftime("%H:%M"), h["source"]))
+        conn.execute("INSERT INTO ansvar_assignments (plan_date, employee_id, start, end, locked, source) "
+                     "VALUES (?, ?, ?, ?, 1, 'manuell')", (d, employee_id, a.strftime("%H:%M"), b.strftime("%H:%M")))
+        planner.plan_ansvar(conn, date, shifts, source="forslag")
+        _touched(conn, date)
+    return f"{name} er ansvarsvakt {plangrid.short(a)}–{plangrid.short(b)}."
+
+
+def reset_ansvar(conn: sqlite3.Connection, date: dt.date) -> str:
+    """Back to the proposed chain: drop manual holds, plan it again."""
+    with conn:
+        _remember(conn, date, "Ansvarsvakt tilbake til forslaget")
+        conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ?", (date.isoformat(),))
+        planner.plan_ansvar(conn, date)
+    return "Ansvarsvakten er satt opp på nytt etter reglene."
+
+
+def set_lock(conn: sqlite3.Connection, date: dt.date, employee_id: str, locked: bool) -> str:
+    name = _name(conn, employee_id)
+    with conn:
+        _remember(conn, date, f"{name} {'låst' if locked else 'låst opp'}")
+        conn.execute("UPDATE assignments SET locked = ? WHERE plan_date = ? AND employee_id = ?",
+                     (1 if locked else 0, date.isoformat(), employee_id))
+    return (f"{name} er låst – et nytt forslag beholder plasseringen." if locked
+            else f"{name} er låst opp – et nytt forslag kan flytte personen.")
+
+
+def repropose(conn: sqlite3.Connection, date: dt.date) -> str:
+    """A new proposal for the day; locked placements stay (D22). Undoable."""
+    with conn:
+        _remember(conn, date, "Nytt forslag")
+    planner.suggest_day(conn, date)
+    return "Nytt forslag laget – låste plasseringer er beholdt."
+
+
+# ------------------------------------------------------------------ what the editor shows besides the grid
+def _hours(hours: list[int]) -> str:
+    """[14, 15, 16, 19] → 14–17, 19–20"""
+    out, run = [], []
+    for h in sorted(hours):
+        if run and h != run[-1] + 1:
+            out.append(run)
+            run = []
+        run.append(h)
+    if run:
+        out.append(run)
+    return ", ".join(f"{r[0]:02d}–{(r[-1] + 1) % 24:02d}" for r in out)
+
+
+def editor_extras(conn: sqlite3.Connection, date: dt.date, grid: dict) -> dict:
+    """Per cell and zone: how many there are against what is asked for
+    (Bemanning, D132), hour by hour; per person: the functions they may hold,
+    whether they are locked or moved by hand. Only for the editor – none of
+    it goes on paper or the board."""
+    eligible = service.eligible_functions(conn, date)
+    rows = service.day_assignments(conn, date)
+    required, zone_total = planner.load_demand(conn, domain.day_kind(date))
+    groups = {}                                          # first member -> all members (Q20)
+    for r in conn.execute("SELECT DISTINCT function_ids FROM staffing_demand WHERE row_type = 'function_group'"):
+        ids = r[0].split(";")
+        groups[ids[0]] = ids
+    zone_of = {r["function_id"]: r["zone_id"] for r in conn.execute("SELECT function_id, zone_id FROM functions")}
+    cov_fn: dict[str, dict[int, int]] = {}
+    cov_zone: dict[str, dict[int, int]] = {}
+    for r in rows:
+        a, b = service._to_datetimes(date, r)
+        for h in planner.segment_hours(domain.Segment(a, b)):
+            cov_fn.setdefault(r["function_id"], {}).setdefault(h, 0)
+            cov_fn[r["function_id"]][h] += 1
+            z = zone_of.get(r["function_id"])
+            cov_zone.setdefault(z, {}).setdefault(h, 0)
+            cov_zone[z][h] += 1
+
+    def judge(need: dict[int, int], have: dict[int, int], c: dict) -> dict | None:
+        start = c["start"].hour
+        last = c["end"].hour if c["end"].minute == 0 else c["end"].hour + 1
+        hours = [h for h in range(start, last) if h in need]
+        if not hours or not any(need[h] for h in hours):
+            return None
+        diffs = {h: have.get(h, 0) - need[h] for h in hours}
+        worst = min(diffs, key=lambda h: (diffs[h], h))
+        if diffs[worst] < 0:                           # someone missing at some hour
+            short = [h for h in hours if diffs[h] < 0]
+            return {"state": "short", "badge": f"−{-diffs[worst]}",
+                    "tip": f"Mangler {-diffs[worst]} kl. {_hours(short)} (trengs {need[worst]}, har {have.get(worst, 0)})"}
+        if all(v > 0 for v in diffs.values()):         # more than needed the whole time
+            extra = min(diffs.values())
+            return {"state": "over", "badge": f"+{extra}",
+                    "tip": f"{extra} flere enn det som trengs hele perioden"}
+        return None
+
+    counts, zone_counts = {}, {}
+    for zone in grid["zones"]:
+        for c in grid["columns"]:
+            v = judge(zone_total.get(zone["zone_id"], {}), cov_zone.get(zone["zone_id"], {}), c)
+            if v:
+                zone_counts[f"{zone['zone_id']}|{c['key']}"] = v
+            for row in zone["rows"]:
+                if row["kind"] != "fn" or row["function_id"] not in required:
+                    continue
+                members = groups.get(row["function_id"], [row["function_id"]])
+                have = {}
+                for f in members:
+                    for h, k in cov_fn.get(f, {}).items():
+                        have[h] = have.get(h, 0) + k
+                v = judge(required[row["function_id"]], have, c)
+                if v:
+                    if len(members) > 1:
+                        v["tip"] += " (sammen med " + ", ".join(
+                            r2["label"] for r2 in zone["rows"] if r2["function_id"] in members[1:]) + ")"
+                    counts[f"{row['row_id']}|{c['key']}"] = v
+    people = {}
+    for r in rows:
+        p = people.setdefault(r["employee_id"], {"can": sorted(eligible.get(r["employee_id"], set())),
+                                                 "locked": False, "manual": False})
+        p["locked"] |= bool(r["locked"])
+        p["manual"] |= r["source"] == "manuell"
+    return {"counts": counts, "zone_counts": zone_counts, "people": people}
