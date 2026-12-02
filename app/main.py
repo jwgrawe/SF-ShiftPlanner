@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
-from app import ansvar, applog, auth, checks, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
+from app import ansvar, applog, auth, checks, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
 from app.hr_export import Rejected
 
 TZ = domain.TZ
@@ -921,6 +921,69 @@ def admin_codes_csv():
     stamp = local_now().strftime("%Y%m%d")
     return Response(data, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": f'attachment; filename="Vaktkoder_{stamp}.csv"'})
+
+
+@app.get("/admin/bemanning", response_class=HTMLResponse)
+def admin_staffing(request: Request):
+    conn = get_conn()
+    try:
+        model = staffing.model(conn)
+        model["log"] = [e for e in applog.entries(conn, "regler")
+                        if e["text"].startswith(("Bemanning", "Vaktgruppe"))]
+        return admin_page(request, conn, "bemanning", "admin_staffing.html", model)
+    finally:
+        conn.close()
+
+
+@app.post("/admin/bemanning/antall")
+async def admin_staffing_numbers(request: Request):
+    form = await request.form()
+    try:
+        changes = json.loads(str(form.get("changes", "[]")))
+    except ValueError:
+        changes = None
+    conn = get_conn()
+    try:
+        message = staffing.save_numbers(conn, changes if isinstance(changes, list) else [])
+    except staffing.Invalid as error:
+        message = f"Ikke lagret: {error}"
+    finally:
+        conn.close()
+    return back("/admin/bemanning#antall", message)
+
+
+@app.post("/admin/bemanning/grupper")
+async def admin_staffing_groups(request: Request):
+    form = await request.form()
+    conn = get_conn()
+    try:
+        message = staffing.save_group_modes(conn, form)
+    except staffing.Invalid as error:
+        message = f"Ikke lagret: {error}"
+    finally:
+        conn.close()
+    return back("/admin/bemanning#grupper", message)
+
+
+@app.post("/admin/bemanning/etter-behov")
+async def admin_staffing_modes(request: Request):
+    form = await request.form()
+    conn = get_conn()
+    try:
+        message = staffing.save_function_modes(conn, form)
+    finally:
+        conn.close()
+    return back("/admin/bemanning#etter-behov", message)
+
+
+@app.post("/admin/bemanning/standard")
+async def admin_staffing_reset(request: Request):
+    conn = get_conn()
+    try:
+        message = staffing.reset(conn)
+    finally:
+        conn.close()
+    return back("/admin/bemanning", message)
 
 
 @app.get("/admin/regler", response_class=HTMLResponse)

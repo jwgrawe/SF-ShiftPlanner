@@ -251,7 +251,7 @@ CREATE TABLE IF NOT EXISTS roster_pending (
 """
 
 MASTER_TABLES = [
-    "function_competencies", "function_intensity", "staffing_demand",
+    "function_competencies", "function_intensity",
     "employee_competencies", "employee_preferences", "employee_restrictions",
     "weekday_rules", "worktable_types", "opening_hours",
     "functions", "competency_types",
@@ -303,6 +303,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "import_log", "who", "TEXT")      # D121
     _ensure_column(conn, "roster_pending", "fixable", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "shift_codes", "kind", "TEXT NOT NULL DEFAULT 'vanlig'")
+    # Bemanning edited in the app keeps its numbers when the seed changes (D132).
+    _ensure_column(conn, "staffing_demand", "edited", "INTEGER NOT NULL DEFAULT 0")
     # A deviation from the turnus the admin chose to keep ("07:00-15:30").
     _ensure_column(conn, "shift_code_defs", "legend_ack", "TEXT")
     # Codes learned before D103 move into the master list once. Committed

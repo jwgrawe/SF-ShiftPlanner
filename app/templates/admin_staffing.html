@@ -1,0 +1,178 @@
+{% extends "admin_base.html" %}
+{% from "_macros.html" import log_panel %}
+{% block admin_content %}
+<p class="intro small">Hvor mange som trengs hvor, time for time, og hvordan hver vaktgruppe planlegges. Tallene startet
+fra avdelingens Excel-ark; endrer du dem her, beholdes de også når appen oppdateres. Endringer gjelder nye forslag –
+lag forslag på nytt for dager som allerede er planlagt.</p>
+
+{# ------------------------------------------------------------ shift groups #}
+<form method="post" action="/admin/bemanning/grupper" class="card" id="grupper">
+  <h2 class="bm-h">Vaktgrupper</h2>
+  <p class="muted small">Om natten og i helgene plasseres bare ansvarsvakten; resten står i planen som
+    «fordeles etter behov», med sine tider.</p>
+  <table class="bm-groups">
+    {% for g in groups %}
+      <tr><th>{{ g.label }}</th>
+        <td><select name="mode_{{ g.category }}">
+          {% for key, label in group_modes.items() %}<option value="{{ key }}" {% if g.mode == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></td></tr>
+    {% endfor %}
+  </table>
+  <button class="btn secondary" type="submit">Lagre vaktgrupper</button>
+</form>
+
+{# ------------------------------------------------------------ etter behov #}
+<form method="post" action="/admin/bemanning/etter-behov" class="card" id="etter-behov">
+  <h2 class="bm-h">Navngis eller fordeles etter behov</h2>
+  <p class="muted small">Huk av der funksjonen <strong>ikke</strong> skal ha navngitte personer – arbeidet deles da av
+    dem i sonen, og planen viser «fordeles etter behov». Tallene for funksjonen gjelder bare der den navngis.</p>
+  <table class="bm-modes">
+    <tr><th></th>{% for c, label in named_groups %}<th>{{ label }}</th>{% endfor %}</tr>
+    {% for f in functions %}
+      <tr><th>{{ f.name }}</th>
+        {% for c, label in named_groups %}
+          <td><label class="bm-check"><input type="checkbox" name="eb_{{ f.function_id }}_{{ c }}" value="1"
+            {% if f.etter_behov[c] %}checked{% endif %}> <span class="small">etter behov</span></label></td>
+        {% endfor %}</tr>
+    {% endfor %}
+  </table>
+  <button class="btn secondary" type="submit">Lagre</button>
+</form>
+
+{# ------------------------------------------------------------ numbers #}
+<form method="post" action="/admin/bemanning/antall" id="antall" class="card bm-numbers">
+  <input type="hidden" name="changes" id="bm-changes">
+  <div class="bm-toolbar">
+    <h2 class="bm-h">Antall per time – hverdager</h2>
+    <span class="muted small">Merk celler ved å dra (også over flere rader), skriv et tall – eller <kbd>+</kbd> / <kbd>−</kbd>.
+      Klikk et felt i båndet over for å merke den delen av vakten.</span>
+    <span class="uk-spacer"></span>
+    <span class="bm-dirty" id="bm-dirty" hidden></span>
+    <button class="btn secondary" type="button" id="bm-reset" disabled>Angre</button>
+    <button class="btn" type="submit" id="bm-save" disabled>Lagre</button>
+  </div>
+  <div class="tablewrap"><table class="bm-grid" id="bm-grid">
+    <thead>
+      <tr class="bm-bands"><th></th>
+        {% for b in blocks %}<th colspan="{{ b.end - b.start }}" class="bm-band{% if b.label == 'Natt' %} night{% endif %}"
+            data-start="{{ b.start }}" data-end="{{ b.end }}" title="Merk {{ b.label|lower }} ({{ '%02d'|format(b.start) }}–{{ '%02d'|format(b.end) }}) i alle rader">{{ b.label }}</th>{% endfor %}</tr>
+      <tr class="bm-hours"><th></th>{% for h in range(24) %}<th>{{ "%02d"|format(h) }}</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+      {% for r in rows %}
+        <tr class="{{ 'bm-total' if r.row_type == 'zone_total' else 'bm-fn' }}" data-key="{{ r.key }}" data-zone="{{ r.zone_id }}"
+            data-type="{{ r.row_type }}">
+          <th title="{{ r.notes }}">{{ r.label }}{% if r.edited %} <span class="badge edited" title="Endret her – følger ikke standarden">endret</span>{% endif %}</th>
+          {% for h in range(24) %}
+            <td class="bm-cell{% if h < 7 or h >= 22 %} night{% endif %}" data-hour="{{ h }}" data-old="{{ r.hours[h] }}"
+                data-value="{{ r.hours[h] }}">{{ r.hours[h] or "" }}</td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted small">Sone «i alt» er alle i sonen, også dem på sonens navngitte funksjoner; resten går til sonens
+    produksjon. Rød celle: funksjonene i sonen trenger flere enn sonen har. Helg og helligdag: bare ansvarsvakten
+    (se Vaktgrupper).</p>
+</form>
+
+<form method="post" action="/admin/bemanning/standard" class="inline"
+      onsubmit="return confirm('Tilbakestille tall, vaktgrupper og «etter behov» til standard?');">
+  <button class="btn secondary small danger" type="submit">Tilbakestill bemanningen til standard</button>
+</form>
+
+{{ log_panel(log, "Logg – bemanning") }}
+
+<script>
+(function () {
+  var grid = document.getElementById("bm-grid");
+  if (!grid) return;
+  var form = document.getElementById("antall");
+  var cells = Array.prototype.slice.call(grid.querySelectorAll(".bm-cell"));
+  var save = document.getElementById("bm-save"), reset = document.getElementById("bm-reset");
+  var dirtyLabel = document.getElementById("bm-dirty");
+  var selected = [], anchor = null, dragging = false, typed = "";
+
+  function pos(cell) { return {row: cell.parentNode.rowIndex, hour: +cell.dataset.hour}; }
+  function paint(cell) {
+    var v = +cell.dataset.value;
+    cell.textContent = v ? v : "";
+    cell.classList.toggle("changed", cell.dataset.value !== cell.dataset.old);
+  }
+  function check() {
+    // A zone's named functions may not need more people than the zone has.
+    grid.querySelectorAll("tr.bm-total").forEach(function (total) {
+      var zone = total.dataset.zone;
+      var fns = grid.querySelectorAll('tr.bm-fn[data-zone="' + zone + '"]');
+      total.querySelectorAll(".bm-cell").forEach(function (cell) {
+        var h = cell.dataset.hour, sum = 0;
+        fns.forEach(function (row) { sum += +row.querySelector('.bm-cell[data-hour="' + h + '"]').dataset.value; });
+        var bad = sum > +cell.dataset.value;
+        cell.classList.toggle("over", bad);
+        cell.title = bad ? "Funksjonene i sonen trenger " + sum + " – flere enn sonen har" : "";
+      });
+    });
+    var n = cells.filter(function (c) { return c.dataset.value !== c.dataset.old; }).length;
+    save.disabled = reset.disabled = !n;
+    dirtyLabel.hidden = !n;
+    dirtyLabel.textContent = n + (n === 1 ? " ulagret endring" : " ulagrede endringer");
+  }
+  function select(a, b) {
+    selected.forEach(function (c) { c.classList.remove("sel"); });
+    var r1 = Math.min(a.row, b.row), r2 = Math.max(a.row, b.row);
+    var h1 = Math.min(a.hour, b.hour), h2 = Math.max(a.hour, b.hour);
+    selected = cells.filter(function (c) { var p = pos(c); return p.row >= r1 && p.row <= r2 && p.hour >= h1 && p.hour <= h2; });
+    selected.forEach(function (c) { c.classList.add("sel"); });
+    typed = "";
+  }
+  function setAll(fn) {
+    selected.forEach(function (c) { c.dataset.value = String(Math.max(0, Math.min(30, fn(+c.dataset.value)))); paint(c); });
+    check();
+  }
+  grid.addEventListener("mousedown", function (e) {
+    var cell = e.target.closest(".bm-cell");
+    if (!cell) return;
+    e.preventDefault();
+    anchor = pos(cell); dragging = true; select(anchor, anchor);
+  });
+  grid.addEventListener("mouseover", function (e) {
+    var cell = e.target.closest(".bm-cell");
+    if (dragging && cell) select(anchor, pos(cell));
+  });
+  document.addEventListener("mouseup", function () { dragging = false; });
+  // A band selects that part of the shift in every row.
+  grid.querySelectorAll(".bm-band").forEach(function (band) {
+    band.addEventListener("click", function () {
+      var rows = grid.tBodies[0].rows;
+      if (!rows.length) return;
+      select({row: rows[0].rowIndex, hour: +band.dataset.start},
+             {row: rows[rows.length - 1].rowIndex, hour: +band.dataset.end - 1});
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (!selected.length || e.target.closest("input, select, textarea")) return;
+    if (/^[0-9]$/.test(e.key)) {
+      typed = (typed + e.key).slice(-2);
+      var v = +typed; setAll(function () { return v; }); e.preventDefault();
+    } else if (e.key === "+" || e.key === "ArrowUp") { setAll(function (v) { return v + 1; }); e.preventDefault(); }
+    else if (e.key === "-" || e.key === "ArrowDown") { setAll(function (v) { return v - 1; }); e.preventDefault(); }
+    else if (e.key === "Delete" || e.key === "Backspace") { setAll(function () { return 0; }); e.preventDefault(); }
+    else if (e.key === "Escape") { select({row: -1, hour: -1}, {row: -1, hour: -1}); }
+  });
+  reset.addEventListener("click", function () {
+    cells.forEach(function (c) { c.dataset.value = c.dataset.old; paint(c); }); check();
+  });
+  form.addEventListener("submit", function () {
+    var changes = cells.filter(function (c) { return c.dataset.value !== c.dataset.old; }).map(function (c) {
+      return {key: c.parentNode.dataset.key, hour: +c.dataset.hour, value: +c.dataset.value};
+    });
+    document.getElementById("bm-changes").value = JSON.stringify(changes);
+    window.onbeforeunload = null;
+  });
+  window.onbeforeunload = function (e) {
+    if (cells.some(function (c) { return c.dataset.value !== c.dataset.old; })) { e.preventDefault(); e.returnValue = ""; }
+  };
+  check();
+})();
+</script>
+{% endblock %}

@@ -68,19 +68,7 @@ def import_seed(conn: sqlite3.Connection, people: bool = True) -> dict[str, int]
          for r in read_csv("function_intensity.csv")],
     )
 
-    demand_rows = []
-    for r in read_csv("staffing_demand.csv"):
-        for hour in range(24):
-            value = r[f"h{hour:02d}"]
-            demand_rows.append((
-                r["row_type"], r["zone_id"] or None, r["function_id"] or None,
-                r["category"], r["day_type"], hour, int(value or 0), r["notes"],
-            ))
-    counts["staffing_demand"] = insert(
-        conn, "staffing_demand",
-        ["row_type", "zone_id", "function_ids", "category", "day_type", "hour", "required", "notes"],
-        demand_rows,
-    )
+    counts["staffing_demand"] = seed_staffing(conn)
 
     counts["shift_codes"] = seed_shift_codes(conn)
     counts.update(seed_rules(conn))
@@ -154,6 +142,25 @@ def seed_shift_codes(conn: sqlite3.Connection) -> int:
                        utpost_code = ?, comment = ? WHERE code = ? AND deleted_at IS NULL""",
                 (*values, r["code"]))
     return len(rows)
+
+
+def seed_staffing(conn: sqlite3.Connection) -> int:
+    """Staffing numbers (D132): a row (zone, function or group, per day type)
+    edited under Administrasjon → Bemanning keeps its values; every other row
+    follows the seed – added, refreshed or dropped with it."""
+    edited = {(r[0], r[1] or "", r[2] or "", r[3], r[4]) for r in conn.execute(
+        "SELECT DISTINCT row_type, zone_id, function_ids, category, day_type FROM staffing_demand WHERE edited = 1")}
+    conn.execute("DELETE FROM staffing_demand WHERE edited = 0")
+    rows = []
+    for r in read_csv("staffing_demand.csv"):
+        key = (r["row_type"], r["zone_id"] or "", r["function_id"] or "", r["category"], r["day_type"])
+        if key in edited:
+            continue
+        for hour in range(24):
+            rows.append((r["row_type"], r["zone_id"] or None, r["function_id"] or None, r["category"],
+                         r["day_type"], hour, int(r[f"h{hour:02d}"] or 0), r["notes"]))
+    return insert(conn, "staffing_demand",
+                  ["row_type", "zone_id", "function_ids", "category", "day_type", "hour", "required", "notes"], rows)
 
 
 def seed_rules(conn: sqlite3.Connection) -> dict[str, int]:
