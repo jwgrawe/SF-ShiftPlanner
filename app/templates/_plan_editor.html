@@ -36,7 +36,7 @@
           <th colspan="{{ g.columns|selectattr('category', 'equalto', c.category)|list|length }}" class="pg-group">{{ c.group }}</th>
         {% endif %}{% endfor %}</tr>
       <tr class="pg-halves"><th></th>
-        {% for c in g.columns %}<th class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.span }}</th>{% endfor %}</tr>
+        {% for c in g.columns %}<th class="{% if loop.first or c.category != g.columns[loop.index0 - 1].category %}pg-groupstart {% endif %}{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.span }}</th>{% endfor %}</tr>
     </thead>
     {% for zone in g.zones %}
     <tbody class="pg-zone {{ zone.zone_id }}">

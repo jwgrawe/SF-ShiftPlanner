@@ -763,6 +763,8 @@ table.pg .pg-groupend { border-right: 1.5pt solid #0d161b; }
 table.pg thead th { background: #0d161b; color: #fff; font-weight: 700; border-color: #0d161b; }
 table.pg .pg-groups th.pg-group { font-size: 12.5pt; text-align: center; border-left: 1.5pt solid #fff; }
 table.pg .pg-halves th { font-size: 10pt; letter-spacing: 0; text-transform: none; font-weight: 600; text-align: center; background: #34474f; border-left: 0.5pt solid #5a6b74; }
+/* a group's first half has the same left edge as the group's header above it */
+table.pg .pg-halves th.pg-groupstart { border-left: 1.5pt solid #fff; }
 table.pg thead th:first-child { background: transparent; border: none; }
 table.pg .pg-zonehead th { color: #fff; font-size: 10.5pt; letter-spacing: 0.04em; text-transform: uppercase; padding: 0.8mm 2mm; }
 table.pg .uren .pg-zonehead th { background: var(--z-uren); }
@@ -770,10 +772,10 @@ table.pg .ren .pg-zonehead th { background: var(--z-ren); }
 table.pg .steril .pg-zonehead th { background: var(--z-steril); }
 table.pg .pg-label { font-size: 9.5pt; font-weight: 700; text-transform: none; letter-spacing: 0; background: #f3f6f7; color: #0d161b; }
 /* The Arbeidsbord subsection (R27): a header row, the worktables indented under
-   it with no rules between them, a rule closing the section. */
+   it with faint rules between them, a firmer rule closing the section. */
 table.pg tr.pg-subhead > * { background: #e4ebee; padding-top: 0.5mm; padding-bottom: 0.3mm; }
 table.pg tr.pg-subhead .pg-label { font-size: 9pt; font-weight: 800; letter-spacing: 0.02em; }
-table.pg tr.pg-bord > * { border-top-style: hidden; }
+table.pg tr.pg-bord > * { border-top-color: #e8edf0; border-bottom-color: #e8edf0; }   /* faint rules inside the section */
 table.pg tr.pg-bord.pg-bord-end > * { border-bottom: 1pt solid #aebec6; }
 table.pg .pg-bord .pg-label { font-weight: 600; padding-left: 5mm; background: #f3f6f7; }
 table.pg tr.pg-hl td, table.pg tr.pg-hl .pg-label { background: #dcebf8; }
