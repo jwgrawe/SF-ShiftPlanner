@@ -77,6 +77,12 @@ def day_shifts(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
             (date_str,),
         )
     }
+    partial = defaultdict(list)
+    for row in conn.execute(
+        "SELECT employee_id, start, end FROM absences WHERE date = ? AND start IS NOT NULL AND start <> ''",
+        (date_str,),
+    ):
+        partial[row["employee_id"]].append((row["start"], row["end"]))
     shifts = {}
     for row in conn.execute(
         """SELECT r.employee_id, r.shift_code, r.hold, r.end_override,
@@ -88,11 +94,39 @@ def day_shifts(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
     ):
         if row["utpost_code"] == "yes" or row["employee_id"] in absent or row["hold"]:
             continue
+        start, end = row["start"], row["end_override"] or row["end"]
+        if row["employee_id"] in partial:
+            start, end = _without_absences(date, start, end, partial[row["employee_id"]])
+            if start is None:
+                continue                                    # away the whole shift
         shifts[row["employee_id"]] = {
-            "code": row["shift_code"], "start": row["start"],
-            "end": row["end_override"] or row["end"], "category": row["category"],
+            "code": row["shift_code"], "start": start, "end": end, "category": row["category"],
         }
     return shifts
+
+
+def _without_absences(date: dt.date, start: str, end: str, away: list[tuple[str, str]]):
+    """The shift shortened by absences at its start or end (R29: «borte
+    14–15» on a 07–15 shift → 07–14). An absence in the middle leaves the
+    shift as it is here – the placements around it are split instead."""
+    a = dt.datetime.combine(date, domain.parse_time(start))
+    b = dt.datetime.combine(date, domain.parse_time(end))
+    if b <= a:
+        b += dt.timedelta(days=1)
+    for x_str, y_str in sorted(away):
+        x = dt.datetime.combine(date, domain.parse_time(x_str))
+        y = dt.datetime.combine(date, domain.parse_time(y_str))
+        if x < a - dt.timedelta(hours=12):                # after midnight on a night shift
+            x += dt.timedelta(days=1)
+        if y <= x:
+            y += dt.timedelta(days=1)
+        if x <= a and y >= b:
+            return None, None
+        if x <= a < y:
+            a = y
+        elif x < b <= y:
+            b = x
+    return a.strftime("%H:%M"), b.strftime("%H:%M")
 
 
 def day_roster(conn: sqlite3.Connection, date: dt.date) -> dict[str, str]:

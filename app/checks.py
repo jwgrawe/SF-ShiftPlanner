@@ -184,16 +184,33 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
         findings.append({"level": "alert", "kind": "ansvar_gap", "date": plan_date,
                          "text": ansvar.describe_gap(conn, plan_date, day_shifts, gap)})
 
-    # Absent people who are still assigned — must never reach the display.
-    for row in conn.execute(
-        """SELECT DISTINCT e.display_name FROM absences ab
-           JOIN employees e ON e.employee_id = ab.employee_id
-           JOIN assignments a ON a.employee_id = ab.employee_id AND a.plan_date = ab.date
+    # Absent people who are still placed in their absent hours – must never
+    # reach the display. (Registering an absence trims the plan at once, so
+    # this only happens if a placement is added back by hand afterwards.)
+    for ab in conn.execute(
+        """SELECT ab.*, e.display_name FROM absences ab JOIN employees e ON e.employee_id = ab.employee_id
            WHERE ab.date = ?""", (date_str,),
-    ):
-        findings.append({"level": "alert", "kind": "absent_assigned", "date": plan_date,
-                         "text": f"{row['display_name']} er meldt fraværende, men står "
-                                 "fortsatt i planen."})
+    ).fetchall():
+        clash = []
+        for a in conn.execute("SELECT start, end FROM assignments WHERE plan_date = ? AND employee_id = ?",
+                              (date_str, ab["employee_id"])):
+            if not ab["start"]:
+                clash.append(f"{a['start']}–{a['end']}")
+                continue
+            x = dt.datetime.combine(plan_date, domain.parse_time(ab["start"]))
+            y = dt.datetime.combine(plan_date, domain.parse_time(ab["end"]))
+            if y <= x:
+                y += dt.timedelta(days=1)
+            s_, e_ = (dt.datetime.combine(plan_date, domain.parse_time(t)) for t in (a["start"], a["end"]))
+            if e_ <= s_:
+                e_ += dt.timedelta(days=1)
+            if s_ < y and x < e_:
+                clash.append(f"{a['start']}–{a['end']}")
+        if clash:
+            when = "hele dagen" if not ab["start"] else f"{ab['start']}–{ab['end']}"
+            findings.append({"level": "alert", "kind": "absent_assigned", "date": plan_date,
+                             "text": f"{ab['display_name']} er borte {when}, men står i planen {', '.join(clash)}. "
+                                     "Flytt eller fjern plasseringen i «Rediger planen»."})
 
     # Placed but not (or no longer) on duty, or outside their shift's hours —
     # e.g. a newer ukeplan changed the shift after the plan was made (D93).

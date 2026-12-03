@@ -1,8 +1,10 @@
 """Absence registration (D27/D46/D60).
 
-Absences affect supply only. Registering one immediately removes the
-employee's affected assignments, so an absent person can never linger on the
-wall display — which shows the current plan and never the absence itself.
+Absences affect supply only. Registering one immediately takes the absent
+hours out of the employee's placements – a whole-day absence removes them, a
+partial one (14–15) only shortens or splits them (R29: the rest of the plan
+stands) – so an absent person never lingers on the wall display, which shows
+the current plan and never the absence itself.
 """
 from __future__ import annotations
 
@@ -28,8 +30,8 @@ def register(
     conn: sqlite3.Connection, employee_id: str, date: dt.date, absence_type: str,
     start: str | None = None, end: str | None = None, note: str = "",
 ) -> int:
-    """Record an absence and drop the assignments it invalidates.
-    Returns how many assignments were removed."""
+    """Record an absence and take its hours out of the plan.
+    Returns how many placements were removed or shortened."""
     date_str = date.isoformat()
     with conn:
         conn.execute(
@@ -42,21 +44,27 @@ def register(
             absent_to = dt.datetime.combine(date, domain.parse_time(end))
             if absent_to <= absent_from:
                 absent_to += dt.timedelta(days=1)
-            doomed = []
+            removed = 0
             for row in conn.execute(
-                "SELECT assignment_id, start, end FROM assignments "
-                "WHERE plan_date = ? AND employee_id = ?", (date_str, employee_id),
-            ):
+                "SELECT * FROM assignments WHERE plan_date = ? AND employee_id = ?", (date_str, employee_id),
+            ).fetchall():
                 a_start = dt.datetime.combine(date, domain.parse_time(row["start"]))
                 a_end = dt.datetime.combine(date, domain.parse_time(row["end"]))
                 if a_end <= a_start:
                     a_end += dt.timedelta(days=1)
-                if a_start < absent_to and absent_from < a_end:
-                    doomed.append(row["assignment_id"])
-            for assignment_id in doomed:
-                conn.execute(
-                    "DELETE FROM assignments WHERE assignment_id = ?", (assignment_id,))
-            removed = len(doomed)
+                if not (a_start < absent_to and absent_from < a_end):
+                    continue
+                # keep what is outside the absence: before it, after it, or both
+                keep = [(x, y) for x, y in ((a_start, min(a_end, absent_from)), (max(a_start, absent_to), a_end))
+                        if x < y]
+                conn.execute("DELETE FROM assignments WHERE assignment_id = ?", (row["assignment_id"],))
+                for x, y in keep:
+                    conn.execute(
+                        "INSERT INTO assignments (plan_date, employee_id, function_id, worktable_id, start, end, "
+                        "locked, source, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (date_str, employee_id, row["function_id"], row["worktable_id"], x.strftime("%H:%M"),
+                         y.strftime("%H:%M"), row["locked"], row["source"], row["note"]))
+                removed += 1
         else:
             cursor = conn.execute(
                 "DELETE FROM assignments WHERE plan_date = ? AND employee_id = ?",

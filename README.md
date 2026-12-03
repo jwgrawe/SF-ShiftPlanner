@@ -205,6 +205,8 @@ scripts/       generate_fake_employees.py  (fictional identities, deterministic)
                validate_seed.py            (consistency checks for data/seed/)
                anonymise_export.py         (data/import/*.csv -> anonymised copies
                                             in data/private/, run locally)
+               anonymise_db.py             (the database -> data/private/anonymisert/, invented names,
+                                            free text removed, leak-checked; key stays on the PC)
                make_demo_data.py           (demo roster + naive demo plan;
                                             NOT the planning engine)
 tests/         Unit tests (python -m unittest discover -s tests); hr_fixtures.py
