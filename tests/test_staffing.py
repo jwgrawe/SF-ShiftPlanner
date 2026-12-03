@@ -1,5 +1,6 @@
-"""Administrasjon → Bemanning (R26, D132): the numbers per hour and the
-modes are the app's – edited values survive the seed, wrong input is refused."""
+"""Administrasjon → Grunnbemanning (R26, D132, D137): the numbers per hour
+and the modes are the app's – edited values survive the seed, wrong input is
+refused; the table shows every function, zone by zone."""
 import shutil
 import sys
 import tempfile
@@ -33,8 +34,46 @@ class StaffingTest(unittest.TestCase):
         self.assertTrue(rows[0]["label"].startswith("Uren sone – i alt"))
         self.assertTrue(all(r["row_type"] != "total_on_duty" for r in rows))
         self.assertEqual(self.row("Kontrollsone")["hours"][7:12], [1, 1, 1, 1, 2])
-        self.assertEqual([b["label"] for b in staffing.model(self.conn)["blocks"]],
-                         ["Natt", "Dag før", "Dag etter", "Aften før", "Aften etter", "Natt"])
+
+    def test_the_columns_go_dagvakt_aftenvakt_nattevakt_split_at_the_rotation(self):
+        model = staffing.model(self.conn)
+        self.assertEqual(model["hours"], list(range(7, 24)) + list(range(0, 7)))
+        groups = model["column_groups"]
+        self.assertEqual([(g["label"], g["span"]) for g in groups],
+                         [("Dagvakt", "07–15"), ("Aftenvakt", "15–22"), ("Nattevakt", "22–07")])
+        self.assertEqual([[s["label"] for s in g["subs"]] for g in groups],
+                         [["før 11", "etter 11"], ["før 18", "etter 18"], [""]])
+        self.assertEqual(sum(g["width"] for g in groups), 24)
+        self.assertEqual([(g["first"], g["last"]) for g in groups], [(0, 7), (8, 14), (15, 23)])
+        self.assertTrue(model["night_unused"])                            # nights: only the ansvarsvakt
+
+    def test_every_function_is_in_the_table(self):
+        model = staffing.model(self.conn)
+        listed = {(sec["zone_id"], r["label"]): r["kind"] for sec in model["sections"] for r in sec["rows"]}
+        self.assertEqual([sec["name"] for sec in model["sections"]], ["Uren sone", "Ren sone", "Steril sone"])
+        shown = {f for sec in model["sections"] for r in sec["rows"] for f in r.get("function_ids", "").split(";")}
+        active = {r[0] for r in self.conn.execute(
+            "SELECT function_id FROM functions WHERE active = 'yes' AND staffing_mode <> 'adhoc'")}
+        self.assertEqual(active - shown, set())                         # each one, under its zone's header
+        self.assertEqual(listed[("uren", "Produksjon")], "rest")                    # uren: the rest of «i alt»
+        self.assertEqual(listed[("ren", "Driftskoordinator")], "info")             # by its shift code
+        self.assertEqual(listed[("ren", "Ansvarsvakt")], "info")
+        self.assertEqual(listed[("ren", "Arbeidsbord/brikkelegging")], "info")    # ren has no «i alt»: the rest
+        self.assertEqual(listed[("steril", "Gang/vognvaskere")], "info")              # steril: ad hoc in the zone
+        self.assertEqual(listed[("ren", "Sterrad + Poliklinikker/løspakk")], "fn")
+        self.assertEqual(listed[("steril", "Steril sone – i alt")], "total")
+        self.assertEqual(listed[("steril", "Produksjon")], "info")
+
+    def test_a_function_without_numbers_gets_them_when_saved(self):
+        with self.conn:
+            self.conn.execute("DELETE FROM staffing_demand WHERE function_ids = 'uren_gangen'")
+        row = next(r for r in staffing.model(self.conn)["rows"] if r["function_ids"] == "uren_gangen")
+        self.assertTrue(row["new"])
+        staffing.save_numbers(self.conn, [{"key": row["key"], "hour": 16, "value": 2}])
+        row = next(r for r in staffing.model(self.conn)["rows"] if r["function_ids"] == "uren_gangen")
+        self.assertFalse(row["new"])
+        self.assertEqual(row["hours"][16], 2)
+        self.assertTrue(row["edited"])
 
     def test_edited_numbers_stay_when_the_seed_is_loaded_again(self):
         key = self.row("Kontrollsone")["key"]

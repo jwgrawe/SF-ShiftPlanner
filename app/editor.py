@@ -298,7 +298,7 @@ def _hours(hours: list[int]) -> str:
 
 def editor_extras(conn: sqlite3.Connection, date: dt.date, grid: dict) -> dict:
     """Per cell and zone: how many there are against what is asked for
-    (Bemanning, D132), hour by hour; per person: the functions they may hold,
+    (Grunnbemanning, D132), hour by hour; per person: the functions they may hold,
     whether they are locked or moved by hand. Only for the editor – none of
     it goes on paper or the board."""
     eligible = service.eligible_functions(conn, date)

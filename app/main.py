@@ -998,7 +998,7 @@ def admin_staffing(request: Request):
     try:
         model = staffing.model(conn)
         model["log"] = [e for e in applog.entries(conn, "regler")
-                        if e["text"].startswith(("Bemanning", "Vaktgruppe"))]
+                        if e["text"].startswith(("Grunnbemanning", "Bemanning", "Vaktgruppe"))]
         return admin_page(request, conn, "bemanning", "admin_staffing.html", model)
     finally:
         conn.close()

@@ -1,9 +1,9 @@
 {% extends "admin_base.html" %}
 {% from "_macros.html" import log_panel %}
 {% block admin_content %}
-<p class="intro small">Hvor mange som trengs hvor, time for time, og hvordan hver vaktgruppe planlegges. Tallene startet
-fra avdelingens Excel-ark; endrer du dem her, beholdes de også når appen oppdateres. Endringer gjelder nye forslag –
-lag forslag på nytt for dager som allerede er planlagt.</p>
+<p class="intro small"><strong>Grunnbemanningen:</strong> hvor mange ansatte som trengs hvor, time for time, og hvordan
+hver vaktgruppe planlegges. Tallene startet fra avdelingens Excel-ark; endrer du dem her, beholdes de også når appen
+oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som allerede er planlagt.</p>
 
 {# ------------------------------------------------------------ shift groups #}
 <form method="post" action="/admin/bemanning/grupper" class="card" id="grupper">
@@ -23,9 +23,11 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
 
 {# ------------------------------------------------------------ etter behov #}
 <form method="post" action="/admin/bemanning/etter-behov" class="card" id="etter-behov">
-  <h2 class="bm-h">Navngis eller fordeles etter behov</h2>
-  <p class="muted small">Huk av der funksjonen <strong>ikke</strong> skal ha navngitte personer – arbeidet deles da av
-    dem i sonen, og planen viser «fordeles etter behov». Tallene for funksjonen gjelder bare der den navngis.</p>
+  <h2 class="bm-h">Fordeles spesifikt eller etter behov</h2>
+  <p class="muted small">Som standard <strong>fordeles</strong> en funksjon <strong>spesifikt</strong>: planen setter
+    bestemte ansatte på den, så mange som tabellen under sier. Huk av for «etter behov» der det ikke skal være slik –
+    da deles arbeidet av dem som er i sonen, planen viser «fordeles etter behov», og antallet i tabellen under brukes
+    ikke for den vaktgruppen.</p>
   <table class="bm-modes">
     <tr><th></th>{% for c, label in named_groups %}<th>{{ label }}</th>{% endfor %}</tr>
     {% for f in functions %}
@@ -42,11 +44,11 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
 {# ------------------------------------------------------------ worktables #}
 <form method="post" action="/admin/bemanning/bord" class="card" id="bord">
   <h2 class="bm-h">Arbeidsbord</h2>
-  <p class="muted small">Radene på planen. En rad er ett eller flere fysiske bord for én eller flere avdelinger. De på
-    Arbeidsbord fordeles tilfeldig på radene hver dag (lederne justerer i planen): alle radene får én før noen får to,
+  <p class="muted small">Radene på planen. En rad er én eller flere arbeidsstasjoner (fysiske bord) for én eller flere
+    avdelinger. De på Arbeidsbord fordeles tilfeldig på radene hver dag (lederne justerer i planen): alle radene får én før noen får to,
     og rader høyere opp fylles først når det er få. Dra i ⠿ for å endre rekkefølgen.</p>
   <table class="bm-tables" id="bm-tables">
-    <thead><tr><th></th><th>Navn på planen</th><th>Antall bord</th><th>Aktiv</th><th>Fjern</th></tr></thead>
+    <thead><tr><th></th><th>Navn vist i planen</th><th>Antall arbeidsstasjoner</th><th>Aktiv</th><th>Fjern</th></tr></thead>
     <tbody>
       {% for t in worktables %}
         <tr draggable="true">
@@ -97,9 +99,9 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
 <form method="post" action="/admin/bemanning/antall" id="antall" class="card bm-numbers">
   <input type="hidden" name="changes" id="bm-changes">
   <div class="bm-toolbar">
-    <h2 class="bm-h">Antall per time – hverdager</h2>
+    <h2 class="bm-h">Antall ansatte per time – hverdager</h2>
     <span class="muted small">Merk celler ved å dra (også over flere rader), skriv et tall – eller <kbd>+</kbd> / <kbd>−</kbd>.
-      Klikk et felt i båndet over for å merke den delen av vakten.</span>
+      Klikk en vaktgruppe eller en del av den i hodet for å merke den i alle rader.</span>
     <span class="uk-spacer"></span>
     <span class="bm-dirty" id="bm-dirty" hidden></span>
     <button class="btn secondary" type="button" id="bm-reset" disabled>Angre</button>
@@ -107,35 +109,51 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
   </div>
   <div class="tablewrap"><table class="bm-grid" id="bm-grid">
     <thead>
-      <tr class="bm-bands"><th></th>
-        {% for b in blocks %}<th colspan="{{ b.end - b.start }}" class="bm-band{% if b.label == 'Natt' %} night{% endif %}"
-            data-start="{{ b.start }}" data-end="{{ b.end }}" title="Merk {{ b.label|lower }} ({{ '%02d'|format(b.start) }}–{{ '%02d'|format(b.end) }}) i alle rader">{{ b.label }}</th>{% endfor %}</tr>
-      <tr class="bm-hours"><th></th>{% for h in range(24) %}<th>{{ "%02d"|format(h) }}</th>{% endfor %}</tr>
+      <tr class="bm-bands bm-main"><th rowspan="3" class="bm-corner"></th>
+        {% for g in column_groups %}<th colspan="{{ g.width }}" class="bm-band bm-group{% if not loop.first %} bm-gedge{% endif %}{% if g.category == 'nattevakt' and night_unused %} night{% endif %}"
+            data-first="{{ g.first }}" data-last="{{ g.last }}"
+            title="Merk {{ g.label|lower }} ({{ g.span }}) i alle rader">{{ g.label }} <span class="bm-span">{{ g.span }}</span></th>{% endfor %}</tr>
+      <tr class="bm-bands bm-subs">
+        {% for g in column_groups %}{% for sub in g.subs %}<th colspan="{{ sub.width }}" class="bm-band bm-sub{% if not loop.first %} bm-sedge{% elif g.first %} bm-gedge{% endif %}{% if g.category == 'nattevakt' and night_unused %} night{% endif %}"
+            data-first="{{ sub.first }}" data-last="{{ sub.last }}"
+            title="Merk {{ g.label|lower }} {{ sub.label }} ({{ sub.span }}) i alle rader">{{ sub.label or ("bare ansvarsvakten" if g.category == 'nattevakt' and night_unused else "") }}</th>{% endfor %}{% endfor %}</tr>
+      <tr class="bm-hours">{% for h in hours %}<th class="{{ edges.get(loop.index0, '') }}">{{ "%02d"|format(h) }}</th>{% endfor %}</tr>
     </thead>
-    <tbody>
-      {% for r in rows %}
-        <tr class="{{ 'bm-total' if r.row_type == 'zone_total' else 'bm-fn' }}" data-key="{{ r.key }}" data-zone="{{ r.zone_id }}"
-            data-type="{{ r.row_type }}">
-          <th title="{{ r.notes }}">{{ r.label }}{% if r.edited %} <span class="badge edited" title="Endret her – følger ikke standarden">endret</span>{% endif %}</th>
-          {% for h in range(24) %}
-            <td class="bm-cell{% if h < 7 or h >= 22 %} night{% endif %}" data-hour="{{ h }}" data-old="{{ r.hours[h] }}"
-                data-value="{{ r.hours[h] }}">{{ r.hours[h] or "" }}</td>
-          {% endfor %}
-        </tr>
+    {% for sec in sections %}
+    <tbody class="bm-zone {{ sec.zone_id }}">
+      <tr class="bm-zonehead"><th colspan="{{ hours|length + 1 }}">{{ sec.name }}</th></tr>
+      {% for r in sec.rows %}
+        {% if r.kind == "info" %}
+          <tr class="bm-info"><th>{{ r.label }}</th><td colspan="{{ hours|length }}">{{ r.text }}</td></tr>
+        {% elif r.kind == "rest" %}
+          <tr class="bm-rest" data-zone="{{ r.zone_id }}"><th title="{{ r.text }}">{{ r.label }} <span class="bm-restnote">resten</span></th>
+            {% for h in hours %}<td class="bm-calc {{ edges.get(loop.index0, '') }}{% if (h < 7 or h >= 22) and night_unused %} night{% endif %}" data-hour="{{ h }}"></td>{% endfor %}</tr>
+        {% else %}
+          <tr class="{{ 'bm-total' if r.kind == 'total' else 'bm-fn' }}" data-key="{{ r.key }}" data-zone="{{ r.zone_id }}"
+              data-type="{{ r.row_type }}">
+            <th title="{{ r.note or r.notes }}">{{ r.label }}{% if r.edited %} <span class="badge edited" title="Endret her – følger ikke standarden">endret</span>{% endif %}</th>
+            {% for h in hours %}
+              <td class="bm-cell {{ edges.get(loop.index0, '') }}{% if (h < 7 or h >= 22) and night_unused %} night{% endif %}" data-hour="{{ h }}" data-old="{{ r.hours[h] }}"
+                  data-value="{{ r.hours[h] }}">{{ r.hours[h] or "" }}</td>
+            {% endfor %}
+          </tr>
+        {% endif %}
       {% endfor %}
     </tbody>
+    {% endfor %}
   </table></div>
-  <p class="muted small">Sone «i alt» er alle i sonen, også dem på sonens navngitte funksjoner; resten går til sonens
-    produksjon. Rød celle: funksjonene i sonen trenger flere enn sonen har. Helg og helligdag: bare ansvarsvakten
-    (se Vaktgrupper).</p>
+  <p class="muted small">«I alt» for en sone er alle i sonen, også dem på sonens egne funksjoner; resten går til sonens
+    produksjon (regnes ut). Rød celle: funksjonene i sonen trenger flere enn sonen har.
+    {% if night_unused %}Om natten plasseres bare ansvarsvakten (se Vaktgrupper), så tallene for natten brukes ikke nå.{% endif %}
+    Helg og helligdag: bare ansvarsvakten.</p>
 </form>
 
 <form method="post" action="/admin/bemanning/standard" class="inline"
       onsubmit="return confirm('Tilbakestille tall, vaktgrupper og «etter behov» til standard?');">
-  <button class="btn secondary small danger" type="submit">Tilbakestill bemanningen til standard</button>
+  <button class="btn secondary small danger" type="submit">Tilbakestill grunnbemanningen til standard</button>
 </form>
 
-{{ log_panel(log, "Logg – bemanning") }}
+{{ log_panel(log, "Logg – grunnbemanning") }}
 
 <script>
 (function () {
@@ -147,7 +165,7 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
   var dirtyLabel = document.getElementById("bm-dirty");
   var selected = [], anchor = null, dragging = false, typed = "";
 
-  function pos(cell) { return {row: cell.parentNode.rowIndex, hour: +cell.dataset.hour}; }
+  function pos(cell) { return {row: cell.parentNode.rowIndex, col: cell.cellIndex}; }
   function paint(cell) {
     var v = +cell.dataset.value;
     cell.textContent = v ? v : "";
@@ -166,6 +184,17 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
         cell.title = bad ? "Funksjonene i sonen trenger " + sum + " – flere enn sonen har" : "";
       });
     });
+    // What is left for the zone's production: «i alt» minus the zone's functions.
+    grid.querySelectorAll("tr.bm-rest").forEach(function (rest) {
+      var zone = rest.dataset.zone, total = grid.querySelector('tr.bm-total[data-zone="' + zone + '"]');
+      var fns = grid.querySelectorAll('tr.bm-fn[data-zone="' + zone + '"]');
+      rest.querySelectorAll(".bm-calc").forEach(function (cell) {
+        var h = cell.dataset.hour, left = +total.querySelector('.bm-cell[data-hour="' + h + '"]').dataset.value;
+        fns.forEach(function (row) { left -= +row.querySelector('.bm-cell[data-hour="' + h + '"]').dataset.value; });
+        cell.textContent = left ? left : "";
+        cell.classList.toggle("over", left < 0);
+      });
+    });
     var n = cells.filter(function (c) { return c.dataset.value !== c.dataset.old; }).length;
     save.disabled = reset.disabled = !n;
     dirtyLabel.hidden = !n;
@@ -174,8 +203,8 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
   function select(a, b) {
     selected.forEach(function (c) { c.classList.remove("sel"); });
     var r1 = Math.min(a.row, b.row), r2 = Math.max(a.row, b.row);
-    var h1 = Math.min(a.hour, b.hour), h2 = Math.max(a.hour, b.hour);
-    selected = cells.filter(function (c) { var p = pos(c); return p.row >= r1 && p.row <= r2 && p.hour >= h1 && p.hour <= h2; });
+    var c1 = Math.min(a.col, b.col), c2 = Math.max(a.col, b.col);
+    selected = cells.filter(function (c) { var p = pos(c); return p.row >= r1 && p.row <= r2 && p.col >= c1 && p.col <= c2; });
     selected.forEach(function (c) { c.classList.add("sel"); });
     typed = "";
   }
@@ -197,10 +226,10 @@ lag forslag på nytt for dager som allerede er planlagt.</p>
   // A band selects that part of the shift in every row.
   grid.querySelectorAll(".bm-band").forEach(function (band) {
     band.addEventListener("click", function () {
-      var rows = grid.tBodies[0].rows;
-      if (!rows.length) return;
-      select({row: rows[0].rowIndex, hour: +band.dataset.start},
-             {row: rows[rows.length - 1].rowIndex, hour: +band.dataset.end - 1});
+      if (!cells.length) return;
+      // +1: the row's first cell is its name
+      select({row: cells[0].parentNode.rowIndex, col: +band.dataset.first + 1},
+             {row: cells[cells.length - 1].parentNode.rowIndex, col: +band.dataset.last + 1});
     });
   });
   document.addEventListener("keydown", function (e) {

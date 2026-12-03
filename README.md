@@ -105,7 +105,7 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
    shift); double-click a name to swap places with someone for the whole
    day, make them the ansvarsvakt or lock/unlock them. While dragging, rows
    they lack competency for turn red; small badges show too few (−1) or too
-   many (+1) against Bemanning; hovering a name lights the person up across
+   many (+1) against Grunnbemanning; hovering a name lights the person up across
    the plan. Every change is saved at once, locked against new proposals,
    and can be undone (↶ Angre, Ctrl+Z). The old list editor is still there
    as «Rediger som liste».

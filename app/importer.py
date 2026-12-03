@@ -146,7 +146,7 @@ def seed_shift_codes(conn: sqlite3.Connection) -> int:
 
 def seed_staffing(conn: sqlite3.Connection) -> int:
     """Staffing numbers (D132): a row (zone, function or group, per day type)
-    edited under Administrasjon → Bemanning keeps its values; every other row
+    edited under Administrasjon → Grunnbemanning keeps its values; every other row
     follows the seed – added, refreshed or dropped with it."""
     edited = {(r[0], r[1] or "", r[2] or "", r[3], r[4]) for r in conn.execute(
         "SELECT DISTINCT row_type, zone_id, function_ids, category, day_type FROM staffing_demand WHERE edited = 1")}

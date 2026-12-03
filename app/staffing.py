@@ -1,5 +1,5 @@
-"""Bemanning (R26, D132): how many are needed where, hour by hour, and how
-each shift group is planned – Administrasjon → Bemanning.
+"""Grunnbemanning (R26, D132, D137): how many are needed where, hour by hour,
+and how each shift group is planned – Administrasjon → Grunnbemanning.
 
 The numbers started in data/seed/staffing_demand.csv (from the department's
 Excel file) and are now the app's: a row edited here keeps its values when
@@ -8,10 +8,10 @@ shipped with an update still arrive.
 """
 from __future__ import annotations
 
-import datetime as dt
 import sqlite3
+from collections import Counter
 
-from app import applog, service
+from app import applog, domain, service
 
 KEY_SEP = "|"
 GROUP_MODES = {"planlegg": "Planlegg funksjonene",
@@ -35,18 +35,52 @@ def _label(conn: sqlite3.Connection, row_type: str, zone_id: str, function_ids: 
     return " + ".join(names.get(f, f) for f in function_ids.split(";"))
 
 
-def blocks(conn: sqlite3.Connection) -> list[dict]:
-    """The hour bands shown above the grid: dagvakt before/after its rotation,
-    aftenvakt before/after, night – from the rotation times (Planregler)."""
+def _bounds(conn: sqlite3.Connection) -> tuple[int, int, int]:
+    """Where Dagvakt, Aftenvakt and Nattevakt meet on the clock (07 · 15 · 22
+    at SF): the most common end of a dagvakt code and start of a night code."""
+    ends, nights = Counter(), Counter()
+    for r in conn.execute("SELECT category, start, end FROM shift_codes WHERE kind = 'vanlig' AND utpost_code = 'no'"):
+        if r["category"] == "tidligvakt":
+            ends[int(r["end"][:2])] += 1
+        elif r["category"] == "nattevakt":
+            nights[int(r["start"][:2])] += 1
+    start = domain.OPERATIONAL_DAY_START.hour
+    day_end = ends.most_common(1)[0][0] if ends else 15
+    night = nights.most_common(1)[0][0] if nights else 22
+    if not start < day_end < night:
+        start, day_end, night = 7, 15, 22
+    return start, day_end, night
+
+
+def columns(conn: sqlite3.Connection) -> dict:
+    """The hours in shift order (07 … 23, 00 … 06) under Dagvakt, Aftenvakt
+    and Nattevakt, each split at its rotation time (R27)."""
+    start, day_end, night = _bounds(conn)
     rot = service.rotation_times(conn)
-    day = rot.get("tidligvakt") or dt.time(11)
-    eve = rot.get("senvakt") or dt.time(18)
-    edges = [(7, day.hour, "Dag før"), (day.hour, 15, "Dag etter"), (15, eve.hour, "Aften før"),
-             (eve.hour, 22, "Aften etter")]
-    out = [{"label": "Natt", "start": 0, "end": 7}]
-    out += [{"label": label, "start": a, "end": b} for a, b, label in edges if b > a]
-    out.append({"label": "Natt", "start": 22, "end": 24})
-    return out
+    hours = [(start + i) % 24 for i in range(24)]
+    index = {h: i for i, h in enumerate(hours)}
+
+    def part(label: str, a: int, b: int) -> dict:
+        width = (b - a) % 24 or 24
+        return {"label": label, "start": a, "end": b, "first": index[a], "last": index[a] + width - 1,
+                "width": width, "span": f"{a:02d}–{b:02d}"}
+
+    groups = []
+    for category, label, a, b in (("tidligvakt", "Dagvakt", start, day_end), ("senvakt", "Aftenvakt", day_end, night),
+                                  ("nattevakt", "Nattevakt", night, start)):
+        cut = rot.get(category)
+        whole = part(label, a, b)
+        if cut is not None and cut.minute == 0 and 0 < (cut.hour - a) % 24 < whole["width"]:
+            whole["subs"] = [part(f"før {cut.hour:02d}", a, cut.hour), part(f"etter {cut.hour:02d}", cut.hour, b)]
+        else:
+            whole["subs"] = [part("", a, b)]
+        whole["category"] = category
+        groups.append(whole)
+    return {"hours": hours, "groups": groups}
+
+
+INFO_ANSVAR = ("Ansvarsvakt", "Én om gangen, hele døgnet – en markering på den som har den (rødt i planen), ikke en "
+               "egen plass. Velges etter reglene under Planregler.")
 
 
 def model(conn: sqlite3.Connection) -> dict:
@@ -60,12 +94,68 @@ def model(conn: sqlite3.Connection) -> dict:
             "key": key, "row_type": r["row_type"], "zone_id": r["zone_id"] or "",
             "function_ids": r["function_ids"] or "", "day_type": r["day_type"],
             "label": _label(conn, r["row_type"], r["zone_id"], r["function_ids"] or ""),
-            "hours": [0] * 24, "notes": r["notes"] or "", "edited": False})
+            "hours": [0] * 24, "notes": r["notes"] or "", "edited": False, "new": False})
         entry["hours"][r["hour"]] = r["required"]
         entry["edited"] = entry["edited"] or bool(r["edited"])
-    zone_order = {r[0]: r[1] for r in conn.execute("SELECT zone_id, sort_order FROM zones")}
-    weekday = sorted((r for r in rows.values() if r["day_type"] == "weekday"),
-                     key=lambda r: (zone_order.get(r["zone_id"], 99), r["row_type"] != "zone_total", r["label"]))
+    weekday = {k: r for k, r in rows.items() if r["day_type"] == "weekday"}
+
+    # The table (R27): every function, zone by zone. A function has its own
+    # numbers, shares them with others (a group), gets the rest of its zone,
+    # follows a shift code (the driftskoordinator) or is shared ad hoc in the
+    # zone – each shown for what it is.
+    sections = []
+    for zone in conn.execute("SELECT * FROM zones ORDER BY sort_order"):
+        functions = list(conn.execute(
+            "SELECT * FROM functions WHERE zone_id = ? AND active = 'yes' AND staffing_mode <> 'adhoc' "
+            "ORDER BY sort_order", (zone["zone_id"],)))
+        if not functions:
+            continue
+        zid = zone["zone_id"]
+        out = []
+        total = weekday.get(KEY_SEP.join(["zone_total", zid, "", "weekday"]))
+        if total:
+            out.append(dict(total, kind="total", label=f"{zone['name']} – i alt"))
+        shown_groups = set()
+        for f in functions:
+            fid = f["function_id"]
+            label = service.label_in_zone(f["name"], zone["name"])
+            group = next((r for r in weekday.values() if r["row_type"] == "function_group"
+                          and fid in r["function_ids"].split(";")), None)
+            own = weekday.get(KEY_SEP.join(["function", zid, fid, "weekday"]))
+            if group:
+                if group["key"] in shown_groups:
+                    continue
+                shown_groups.add(group["key"])
+                names = {r[0]: service.label_in_zone(r[1], zone["name"]) for r in conn.execute(
+                    "SELECT function_id, name FROM functions")}
+                out.append(dict(group, kind="fn", label=" + ".join(names.get(x, x) for x in group["function_ids"].split(";")),
+                                note="Felles antall for funksjonene"))
+            elif own:
+                out.append(dict(own, kind="fn", label=label))
+            elif f["lead_codes"]:
+                codes = ", ".join(c for c in f["lead_codes"].split(";") if c)
+                out.append({"kind": "info", "label": label, "function_ids": fid,
+                            "text": f"Den som har vaktkoden {codes}. Ingen antall – én om dagen."})
+                out.append({"kind": "info", "label": INFO_ANSVAR[0], "text": INFO_ANSVAR[1]})
+            elif f["staffing_mode"] == "remainder":
+                if total:
+                    out.append({"kind": "rest", "label": label, "zone_id": zid, "function_ids": fid,
+                                "text": "Resten av sonen – regnes ut"})
+                else:
+                    out.append({"kind": "info", "label": label, "function_ids": fid,
+                                "text": "Resten – alle i sonen som ikke trengs på funksjonene over og under."})
+            elif f["staffing_mode"] == "adhoc_zone":
+                out.append({"kind": "info", "label": label, "function_ids": fid,
+                            "text": "Fordeles ad hoc i sonen – det er antallet for sonen i alt som teller."})
+            else:                                       # a function that has had no numbers yet
+                key = KEY_SEP.join(["function", zid, fid, "weekday"])
+                row = {"key": key, "row_type": "function", "zone_id": zid, "function_ids": fid,
+                       "day_type": "weekday", "label": label, "hours": [0] * 24, "notes": "", "edited": False,
+                       "new": True}
+                weekday[key] = row
+                out.append(dict(row, kind="fn"))
+        sections.append({"zone_id": zid, "name": zone["name"], "rows": out})
+
     groups = service.shift_group_modes(conn)
     fmodes = service.function_modes(conn)
     functions = [dict(r) for r in conn.execute(
@@ -73,11 +163,16 @@ def model(conn: sqlite3.Connection) -> dict:
         "AND COALESCE(lead_codes, '') = '' ORDER BY sort_order")]
     for f in functions:
         f["etter_behov"] = {c: fmodes.get((f["function_id"], c)) == "etter_behov" for c in NAMED_GROUPS}
+    cols = columns(conn)
     return {
         "worktables": [dict(r) for r in conn.execute("SELECT * FROM worktables ORDER BY sort_order, name")],
-        "rows": weekday,
-        "weekend_rows": [r for r in rows.values() if r["day_type"] != "weekday"],
-        "blocks": blocks(conn),
+        "rows": list(weekday.values()),                 # every row whose numbers can be edited
+        "sections": sections,
+        "hours": cols["hours"], "column_groups": cols["groups"],
+        # where a vertical rule goes: a shift group starts (strong) or its part after the rotation (light)
+        "edges": {**{sub["first"]: "bm-sedge" for g in cols["groups"] for sub in g["subs"][1:]},
+                  **{g["first"]: "bm-gedge" for g in cols["groups"][1:]}},
+        "night_unused": groups.get("nattevakt", "planlegg") == "kun_ansvarsvakt",
         "groups": [{"category": c, "label": service.SHIFT_CATEGORY_LABELS[c],
                     "mode": groups.get(c, "planlegg")} for c in service.SHIFT_CATEGORY_ORDER],
         "group_modes": GROUP_MODES,
@@ -104,6 +199,12 @@ def save_numbers(conn: sqlite3.Connection, changes: list[dict]) -> str:
             row = current[key]
             if row["hours"][hour] == value:
                 continue
+            if row.get("new"):                          # first numbers for this function
+                conn.executemany(
+                    "INSERT INTO staffing_demand (row_type, zone_id, function_ids, category, day_type, hour, required, "
+                    "notes, edited) VALUES (?, ?, ?, 'normal', ?, ?, 0, NULL, 1)",
+                    [(row["row_type"], row["zone_id"], row["function_ids"], row["day_type"], h) for h in range(24)])
+                row["new"] = False
             conn.execute(
                 """UPDATE staffing_demand SET required = ?, edited = 1
                    WHERE row_type = ? AND COALESCE(zone_id, '') = ? AND COALESCE(function_ids, '') = ?
@@ -117,7 +218,7 @@ def save_numbers(conn: sqlite3.Connection, changes: list[dict]) -> str:
             touched.setdefault(row["label"], []).append(f"kl. {hour:02d}: {row['hours'][hour]} → {value}")
             row["hours"][hour] = value
         for label, what in touched.items():
-            applog.log(conn, "regler", f"Bemanning, {label}: {', '.join(what)}.")
+            applog.log(conn, "regler", f"Grunnbemanning, {label}: {', '.join(what)}.")
     n = sum(len(v) for v in touched.values())
     return (f"{n} time{'r' if n != 1 else ''} endret. Gjelder nye forslag – lag forslag på nytt for dager "
             "som allerede er planlagt." if n else "Ingen endringer å lagre.")
@@ -161,9 +262,9 @@ def save_function_modes(conn: sqlite3.Connection, form) -> str:
                                  "VALUES (?, ?, 'navngitt', 1) ON CONFLICT(function_id, category) "
                                  "DO UPDATE SET mode = 'navngitt', edited = 1", (f["function_id"], c))
                 changed.append(f"{names.get(f['function_id'])} på {service.SHIFT_CATEGORY_LABELS[c].lower()}: "
-                               + ("fordeles etter behov" if want else "navngis"))
+                               + ("fordeles etter behov" if want else "fordeles spesifikt"))
         for line in changed:
-            applog.log(conn, "regler", f"Bemanning – {line}.")
+            applog.log(conn, "regler", f"Grunnbemanning – {line}.")
     return "Lagret: " + "; ".join(changed) + "." if changed else "Ingen endringer å lagre."
 
 
@@ -177,8 +278,8 @@ def reset(conn: sqlite3.Connection) -> str:
         conn.execute("UPDATE worktables SET edited = 0")
         importer.seed_staffing(conn)
         importer.seed_rules(conn)
-        applog.log(conn, "regler", "Bemanning tilbakestilt til standard.")
-    return "Bemanningen er tilbakestilt til standard."
+        applog.log(conn, "regler", "Grunnbemanning tilbakestilt til standard.")
+    return "Grunnbemanningen er tilbakestilt til standard."
 
 
 def save_worktables(conn: sqlite3.Connection, form) -> str:
@@ -205,9 +306,9 @@ def save_worktables(conn: sqlite3.Connection, form) -> str:
             try:
                 tables = int(form.get(f"tables_{i}", 1))
             except (TypeError, ValueError):
-                raise Invalid(f"Antall bord for «{name}» må være et tall.") from None
+                raise Invalid(f"Antall arbeidsstasjoner for «{name}» må være et tall.") from None
             if not 1 <= tables <= 9:
-                raise Invalid(f"Antall bord for «{name}» må være mellom 1 og 9.")
+                raise Invalid(f"Antall arbeidsstasjoner for «{name}» må være mellom 1 og 9.")
             active = 1 if form.get(f"active_{i}") else 0
             order += 1
             if row_id not in existing:
@@ -226,5 +327,5 @@ def save_worktables(conn: sqlite3.Connection, form) -> str:
                     changed.append(f"«{name}» endret")
             seen.add(row_id)
         for line in changed:
-            applog.log(conn, "regler", f"Bemanning, arbeidsbord: {line}.")
+            applog.log(conn, "regler", f"Grunnbemanning, arbeidsbord: {line}.")
     return "Lagret: " + ", ".join(changed) + "." if changed else "Ingen endringer å lagre."

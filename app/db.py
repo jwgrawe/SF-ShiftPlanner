@@ -317,7 +317,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "shift_codes", "kind", "TEXT NOT NULL DEFAULT 'vanlig'")
     # Which worktable row someone on Arbeidsbord stands at (D133).
     _ensure_column(conn, "assignments", "worktable_id", "TEXT")
-    # Bemanning edited in the app keeps its numbers when the seed changes (D132).
+    # Grunnbemanning edited in the app keeps its numbers when the seed changes (D132).
     _ensure_column(conn, "staffing_demand", "edited", "INTEGER NOT NULL DEFAULT 0")
     # A deviation from the turnus the admin chose to keep ("07:00-15:30").
     _ensure_column(conn, "shift_code_defs", "legend_ack", "TEXT")
