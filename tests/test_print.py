@@ -22,6 +22,7 @@ SHEET_KEYS = {"date", "weekday", "weekend", "published", "has_plan", "columns", 
 # is for the plan editor and must not reach the paper.
 SHOWN_PERSON = {"name", "hours", "ansvar"}
 TEMPLATE_NAMES = SHEET_KEYS | {"sheets", "sheet", "g", "c", "zone", "row", "people", "p", "a", "grid", "side",
+                               "section", "section_end",
                                "printed_at", "autoprint", "back", "paper", "paper_links", "loop", "strftime",
                                "selectattr", "list", "length", "endswith", "equalto", "macro", "endmacro",
                                "from", "import"}
@@ -112,12 +113,21 @@ class PrintSheetTest(unittest.TestCase):
         sheet = self.sheet()
         zones = {z["zone_id"]: z for z in sheet["zones"]}
         self.assertEqual(list(zones), ["uren", "ren", "steril"])
-        self.assertTrue(all(r["highlight"] for r in zones["uren"]["rows"]))
         ren = {r["row_id"]: r for r in zones["ren"]["rows"]}
-        self.assertTrue(ren["ren_kontrollsone"]["highlight"])
+        highlighted = [r["row_id"] for z in sheet["zones"] for r in z["rows"] if r["highlight"]]
+        self.assertEqual(highlighted, ["ren_kontrollsone"])  # only kontrollsone is tinted (R27)
         self.assertFalse(ren["ren_sterrad"]["highlight"])
-        tables = [r["label"] for r in zones["ren"]["rows"] if r["kind"] == "bord"]
-        self.assertEqual(len(tables), 5)                    # the five worktable rows (R26/Q14)
+        tables = [r for r in zones["ren"]["rows"] if r["kind"] == "bord"]
+        self.assertEqual([t["label"] for t in tables],      # the five worktable rows (R26/Q14), with slashes (R27)
+                         ["ORTA/KOPA", "ORT", "ØYE/ØNH", "KOP/KVOP/ORTB/KOPB", "HLOP/NOP"])
+        self.assertEqual([t["section"] for t in tables], ["Arbeidsbord", None, None, None, None])
+        self.assertEqual([t["section_end"] for t in tables], [False, False, False, False, True])
+        # under a zone's header the zone isn't repeated (R27)
+        labels = {r["row_id"]: r["label"] for z in sheet["zones"] for r in z["rows"]}
+        self.assertEqual(labels["uren_produksjon"], "Produksjon")
+        self.assertEqual(labels["uren_daglige_rutiner"], "Ansvar daglige rutiner")
+        self.assertEqual(labels["steril_produksjon"], "Produksjon")
+        self.assertFalse([l for l in labels.values() if "sone" in l.lower() and l != "Kontrollsone"])
         manuell = next(r for r in zones["uren"]["rows"] if r["row_id"] == "uren_manuell_rengjoring")
         day_key = sheet["columns"][0]["key"]
         late_key = sheet["columns"][-1]["key"]
@@ -188,6 +198,23 @@ class PrintSheetTest(unittest.TestCase):
             self.assertFalse(unexpected, f"{name} refers to {sorted(unexpected)} – is that public?")
             extra = person_fields - SHOWN_PERSON - {"category", "code"}
             self.assertFalse(extra, f"{name} shows {sorted(extra)} of a person – is that public?")
+
+
+class LabelInZoneTest(unittest.TestCase):
+    """Under a zone's header the zone isn't repeated (R27) – on the grid, the
+    board and the board's rotation chips."""
+
+    def test_the_zone_is_dropped_from_the_name(self):
+        cases = {("Produksjon, uren sone", "Uren sone"): "Produksjon",
+                 ("Ansvar daglige rutiner (uren sone)", "Uren sone"): "Ansvar daglige rutiner",
+                 ("Produksjon, steril sone", "Steril sone"): "Produksjon",
+                 ("Produksjon uren", "Uren sone"): "Produksjon",
+                 ("Kontrollsone", "Ren sone"): "Kontrollsone",
+                 ("Arbeidsbord/brikkelegging", "Ren sone"): "Arbeidsbord/brikkelegging",
+                 ("Uren sone", "Uren sone"): "Uren sone",                 # never empty
+                 ("Gangen", None): "Gangen"}
+        for (name, zone), expected in cases.items():
+            self.assertEqual(service.label_in_zone(name, zone), expected, name)
 
 
 if __name__ == "__main__":

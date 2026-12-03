@@ -1,8 +1,8 @@
 ﻿function_id;zone_id;name;short_name;staffing_mode;active;sort_order;fill_priority;lead_codes;highlight;notes
-uren_produksjon;uren;Produksjon, uren sone;Produksjon uren;remainder;yes;1;;;yes;Default-funksjon i uren sone: alle øvrige i sonen plasseres her
-uren_daglige_rutiner;uren;Ansvar daglige rutiner (uren sone);Daglige rutiner;demand;yes;2;4;;yes;
-uren_manuell_rengjoring;uren;Manuell rengjøring;Manuell rengjøring;demand;yes;3;5;;yes;
-uren_gangen;uren;Gangen;Gangen;demand;yes;4;6;;yes;
+uren_produksjon;uren;Produksjon, uren sone;Produksjon uren;remainder;yes;1;;;;Default-funksjon i uren sone: alle øvrige i sonen plasseres her
+uren_daglige_rutiner;uren;Ansvar daglige rutiner (uren sone);Daglige rutiner;demand;yes;2;4;;;
+uren_manuell_rengjoring;uren;Manuell rengjøring;Manuell rengjøring;demand;yes;3;5;;;
+uren_gangen;uren;Gangen;Gangen;demand;yes;4;6;;;
 ren_dk_ansvarsvakt;ren;Driftskoordinator;Driftskoordinator;demand;yes;5;;"DK;;DKK";"Bare den med DK/DKK-vaktkode (R26). Ansvarsvakten er ikke lenger en funksjon, men en markering på den som har ansvaret (D131) – på dagtid er det driftskoordinatoren. Id-en beholdes for gamle planer"
 ren_kontrollsone;ren;Kontrollsone;Kontrollsone;demand;yes;6;2;;yes;
 ren_arbeidsbord;ren;Arbeidsbord/brikkelegging;Brikkelegging;remainder;yes;7;;;;Default-funksjon for hele avdelingen – absorberer alle som ikke trengs andre steder, også om natten (D13/D14). 10 arbeidsbord, 8 generiske bordtyper – se worktable_types.csv (D18)

@@ -116,8 +116,8 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
    at the top if that is the printer at hand) – laid out like the old
    paper plan: Dagvakt | Mellomvakt | Aftenvakt across, each split at its
    rotation time, the rows of each zone down (worktables as rows of their
-   own). Every name has its hours; the ansvarsvakt is in **red** while they
-   hold it; uren sone and kontrollsone are tinted blue. Beside the grid:
+   own, under an «Arbeidsbord» header). Every name has its hours; the
+   ansvarsvakt is in **red** while they hold it; kontrollsone is tinted blue. Beside the grid:
    the ansvarsvakt through the day, the night crew, utposter and «Diverse
    info». Weekends list the crew instead. A day that isn't published is marked
    **UTKAST**; the footer says when it was printed. Like the board, the

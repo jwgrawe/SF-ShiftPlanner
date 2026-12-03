@@ -86,18 +86,18 @@ class WorktableTest(unittest.TestCase):
         for i, r in enumerate(reversed(rows), start=1):                  # reversed order
             form.update({f"id_{i}": r["row_id"], f"name_{i}": r["name"], f"tables_{i}": str(r["tables"]),
                          f"active_{i}": "1"})
-        form.update({"remove_1": "1"})                                  # the last one (HLOP, NOP) goes
+        form.update({"remove_1": "1"})                                  # the last one (HLOP/NOP) goes
         n = len(rows) + 1
         form.update({f"id_{n}": "", f"name_{n}": "GYN", f"tables_{n}": "1", f"active_{n}": "1"})
         message = staffing.save_worktables(self.conn, form)
         self.assertIn("«GYN» lagt til", message)
         names = [r["name"] for r in staffing.model(self.conn)["worktables"]]
-        self.assertEqual(names[0], "KOP, KVOP, ORTB, KOPB")
+        self.assertEqual(names[0], "KOP/KVOP/ORTB/KOPB")
         self.assertEqual(names[-1], "GYN")
-        self.assertNotIn("HLOP, NOP", names)
+        self.assertNotIn("HLOP/NOP", names)
         with self.conn:
             importer.seed_rules(self.conn)                               # edits survive the seed
-        self.assertEqual(staffing.model(self.conn)["worktables"][0]["name"], "KOP, KVOP, ORTB, KOPB")
+        self.assertEqual(staffing.model(self.conn)["worktables"][0]["name"], "KOP/KVOP/ORTB/KOPB")
         with self.assertRaises(staffing.Invalid):
             staffing.save_worktables(self.conn, {"id_1": "ort", "name_1": "ORT", "tables_1": "0"})
 

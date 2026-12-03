@@ -1,6 +1,6 @@
 ﻿row_id;name;tables;sort_order;active;notes
-orta_kopa;ORTA / KOPA;1;1;yes;
+orta_kopa;ORTA/KOPA;1;1;yes;
 ort;ORT;2;2;yes;Ortopedi er stort nok til to bord alene
-oye_onh;ØYE / ØNH;1;3;yes;
-kop;KOP, KVOP, ORTB, KOPB;2;4;yes;To bord deles av fire avdelinger
-hlop_nop;HLOP, NOP;1;5;yes;
+oye_onh;ØYE/ØNH;1;3;yes;
+kop;KOP/KVOP/ORTB/KOPB;2;4;yes;To bord deles av fire avdelinger
+hlop_nop;HLOP/NOP;1;5;yes;

@@ -9,6 +9,7 @@ work under that day doesn't exclude it.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import sqlite3
 from collections import defaultdict
 
@@ -110,6 +111,19 @@ def heavy_function_ids(conn: sqlite3.Connection) -> set[str]:
         for row in conn.execute(
             "SELECT DISTINCT function_id FROM function_intensity WHERE intensity > 0")
     }
+
+
+def label_in_zone(name: str, zone_name: str | None) -> str:
+    """A function's name under its zone's header, without repeating the zone:
+    «Produksjon, uren sone» → «Produksjon», «Ansvar daglige rutiner (uren
+    sone)» → «Ansvar daglige rutiner» (R27). The full name stays everywhere
+    the zone isn't already said."""
+    if not zone_name:
+        return name
+    zone = re.escape(zone_name.strip())
+    word = re.escape(zone_name.split()[0])            # «Produksjon uren» under «Uren sone»
+    short = re.sub(rf"\s*(?:,\s*{zone}|\(\s*{zone}\s*\)|\s{word})\s*$", "", name, flags=re.IGNORECASE).strip()
+    return short or name
 
 
 def eligible_functions(conn: sqlite3.Connection, on_date: dt.date) -> dict[str, set[str]]:
@@ -305,7 +319,7 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
         if row["function_id"] == current_function:
             return None
         return {
-            "short_name": row["short_name"],
+            "short_name": label_in_zone(row["short_name"], row["zone_name"]),
             "zone_id": row["zone_id"],
             "zone_name": row["zone_name"],
             "time": start.strftime("%H:%M") if next_change and start != next_change else None,
@@ -330,7 +344,7 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
             if row["zone_id"] != zone["zone_id"]:
                 continue
             entry = functions.setdefault(row["function_id"], {
-                "function_name": row["function_name"],
+                "function_name": label_in_zone(row["function_name"], zone["name"]),
                 "adhoc": row["staffing_mode"] == "adhoc_zone",
                 "order": row["function_order"],
                 "people": [],
@@ -623,7 +637,8 @@ def build_day_model(conn: sqlite3.Connection, plan_date: dt.date) -> dict:
                 people.append(person)
             people.sort(key=lambda p: (p["bars"][0]["start"] if p["bars"] else dt.datetime.max,
                                        p["name"]))
-            functions.append({"function_name": fn["function_name"], "people": people})
+            functions.append({"function_name": label_in_zone(fn["function_name"], zone["zone_name"]),
+                              "people": people})
         zone_list.append({
             "zone_id": zone["zone_id"], "zone_name": zone["zone_name"], "functions": functions,
         })

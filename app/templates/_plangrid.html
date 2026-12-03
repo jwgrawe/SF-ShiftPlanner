@@ -16,7 +16,8 @@
   <tbody class="pg-zone {{ zone.zone_id }}">
     <tr class="pg-zonehead"><th colspan="{{ g.columns|length + 1 }}">{{ zone.name }}</th></tr>
     {% for row in zone.rows %}
-    <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% endif %}">
+    {% if row.section %}<tr class="pg-subhead"><th class="pg-label">{{ row.section }}</th>{% for c in g.columns %}<td class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}"></td>{% endfor %}</tr>{% endif %}
+    <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% if row.section_end %} pg-bord-end{% endif %}{% endif %}">
       <th class="pg-label">{{ row.label }}</th>
       {% for c in g.columns %}
         {% set people = row.cells[c.key] %}

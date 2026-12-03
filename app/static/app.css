@@ -769,8 +769,13 @@ table.pg .uren .pg-zonehead th { background: var(--z-uren); }
 table.pg .ren .pg-zonehead th { background: var(--z-ren); }
 table.pg .steril .pg-zonehead th { background: var(--z-steril); }
 table.pg .pg-label { font-size: 9.5pt; font-weight: 700; text-transform: none; letter-spacing: 0; background: #f3f6f7; color: #0d161b; }
-table.pg .pg-bord .pg-label { font-weight: 600; padding-left: 4mm; }
-table.pg .pg-bord .pg-label::before { content: "Bord "; font-weight: 500; color: #5a6b74; font-size: 8pt; }
+/* The Arbeidsbord subsection (R27): a header row, the worktables indented under
+   it with no rules between them, a rule closing the section. */
+table.pg tr.pg-subhead > * { background: #e4ebee; padding-top: 0.5mm; padding-bottom: 0.3mm; }
+table.pg tr.pg-subhead .pg-label { font-size: 9pt; font-weight: 800; letter-spacing: 0.02em; }
+table.pg tr.pg-bord > * { border-top-style: hidden; }
+table.pg tr.pg-bord.pg-bord-end > * { border-bottom: 1pt solid #aebec6; }
+table.pg .pg-bord .pg-label { font-weight: 600; padding-left: 5mm; background: #f3f6f7; }
 table.pg tr.pg-hl td, table.pg tr.pg-hl .pg-label { background: #dcebf8; }
 table.pg .pg-p { font-size: 10pt; overflow-wrap: anywhere; }
 table.pg .pg-p b, table.pg .pg-p small { white-space: nowrap; }
@@ -898,6 +903,7 @@ td.pe-cell.pe-nocomp.pe-over { outline-color: #b3261e; }
 .pe-toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); z-index: 50;
   display: flex; gap: 0.8rem; align-items: center; padding: 0.6rem 0.9rem; border-radius: 8px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25); font-weight: 600; max-width: 90vw; }
+.pe-toast[hidden], .pe-menu[hidden] { display: none; }
 .pe-toast.ok { background: #17242b; color: #fff; }
 .pe-toast.bad { background: #b3261e; color: #fff; }
 .pe-toast .btn { padding: 0.25rem 0.7rem; }
@@ -912,3 +918,6 @@ td.pe-cell.pe-nocomp.pe-over { outline-color: #b3261e; }
 .pe-mi-open::after { content: " ▾"; color: var(--ink-faint, #5a6b74); }
 .pe-sub { margin: 0 0 0.2rem 0.8rem; border-left: 2px solid var(--line); }
 .pe-mi-close { color: var(--ink-faint, #5a6b74); border-top: 1px solid var(--line); border-radius: 0; margin-top: 0.2rem; }
+@media print {
+  table.pg tr.pg-subhead .pg-label { background: #e4ebee !important; }
+}

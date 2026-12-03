@@ -16,6 +16,7 @@ from collections import defaultdict
 from app import ansvar, domain, planner, service
 
 GRID_GROUPS = ("tidligvakt", "mellomvakt", "senvakt")     # shift groups that get columns
+WORKTABLE_SECTION = "Arbeidsbord"                          # the header over the worktable rows
 
 
 def short(t: str | dt.time | dt.datetime) -> str:
@@ -116,17 +117,23 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
             fid = f["function_id"]
             behov = {c["key"]: fmodes.get((fid, c["category"])) == "etter_behov" for c in columns}
             if fid == remainder and worktables:
+                # A subsection of its own (R27): «Arbeidsbord» over the worktable rows.
+                tables = []
                 for t in worktables:
                     rid = f"bord:{t['row_id']}"
-                    grid_rows.append({"row_id": rid, "label": t["name"], "function_id": fid, "worktable_id": t["row_id"],
-                                      "kind": "bord", "highlight": False,
-                                      "cells": {c["key"]: cells.get((rid, c["key"]), []) for c in columns},
-                                      "behov": {c["key"]: False for c in columns}})
+                    tables.append({"row_id": rid, "label": t["name"], "function_id": fid, "worktable_id": t["row_id"],
+                                   "kind": "bord", "highlight": False,
+                                   "cells": {c["key"]: cells.get((rid, c["key"]), []) for c in columns},
+                                   "behov": {c["key"]: False for c in columns}})
                 loose = {c["key"]: cells.get((fid, c["key"]), []) for c in columns}
                 if any(loose.values()):
-                    grid_rows.append({"row_id": fid, "label": f"{f['name']} (uten bord)", "function_id": fid,
-                                      "worktable_id": None, "kind": "fn", "highlight": False, "cells": loose,
-                                      "behov": behov})
+                    tables.append({"row_id": fid, "label": "Uten bord", "function_id": fid,
+                                   "worktable_id": None, "kind": "bord", "highlight": False, "cells": loose,
+                                   "behov": {c["key"]: False for c in columns}})
+                for i, t in enumerate(tables):
+                    t["section"] = WORKTABLE_SECTION if i == 0 else None
+                    t["section_end"] = i == len(tables) - 1
+                grid_rows += tables
                 continue
             row_cells = {c["key"]: cells.get((fid, c["key"]), []) for c in columns}
             used = any(row_cells.values())
@@ -134,8 +141,8 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
                 continue                                        # nothing to show on this row
             if not used and f["staffing_mode"] in ("adhoc", "adhoc_zone"):
                 continue
-            grid_rows.append({"row_id": fid, "label": f["name"], "function_id": fid, "worktable_id": None,
-                              "kind": "fn", "highlight": f["highlight"] == "yes", "cells": row_cells,
+            grid_rows.append({"row_id": fid, "label": service.label_in_zone(f["name"], zone["name"]),
+                              "function_id": fid, "worktable_id": None, "kind": "fn", "highlight": f["highlight"] == "yes", "cells": row_cells,
                               "behov": behov})
         if grid_rows:
             zones.append({"zone_id": zone["zone_id"], "name": zone["name"], "rows": grid_rows})

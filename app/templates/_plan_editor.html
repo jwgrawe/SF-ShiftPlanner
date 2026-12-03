@@ -45,7 +45,8 @@
           <th class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
         {% endfor %}</tr>
       {% for row in zone.rows %}
-      <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% endif %}">
+      {% if row.section %}<tr class="pg-subhead"><th class="pg-label">{{ row.section }}</th>{% for c in g.columns %}<td class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}"></td>{% endfor %}</tr>{% endif %}
+      <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% if row.section_end %} pg-bord-end{% endif %}{% endif %}">
         <th class="pg-label">{{ row.label }}</th>
         {% for c in g.columns %}
           {% set people = row.cells[c.key] %}{% set count = x.counts.get(row.row_id ~ '|' ~ c.key) %}
