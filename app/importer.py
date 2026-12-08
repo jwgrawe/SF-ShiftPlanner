@@ -47,10 +47,10 @@ def import_seed(conn: sqlite3.Connection, people: bool = True) -> dict[str, int]
     counts["functions"] = insert(
         conn, "functions",
         ["function_id", "zone_id", "name", "short_name", "staffing_mode", "active",
-         "sort_order", "fill_priority", "lead_codes", "highlight", "notes"],
+         "sort_order", "fill_priority", "lead_codes", "highlight", "ansvar", "notes"],
         [(r["function_id"], r["zone_id"], r["name"], r["short_name"], r["staffing_mode"],
           r["active"], int(r["sort_order"]), int(r["fill_priority"]) if r.get("fill_priority") else None,
-          r.get("lead_codes") or None, r.get("highlight") or None, r["notes"]) for r in read_csv("functions.csv")],
+          r.get("lead_codes") or None, r.get("highlight") or None, r.get("ansvar") or None, r["notes"]) for r in read_csv("functions.csv")],
     )
     counts["competency_types"] = insert(
         conn, "competency_types", ["competency_id", "name", "source_column", "notes"],

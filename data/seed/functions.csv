@@ -1,15 +1,15 @@
-﻿function_id;zone_id;name;short_name;staffing_mode;active;sort_order;fill_priority;lead_codes;highlight;notes
-uren_produksjon;uren;Produksjon, uren sone;Produksjon uren;remainder;yes;1;;;;Default-funksjon i uren sone: alle øvrige i sonen plasseres her
-uren_daglige_rutiner;uren;Ansvar daglige rutiner (uren sone);Daglige rutiner;demand;yes;2;4;;;
-uren_manuell_rengjoring;uren;Manuell rengjøring;Manuell rengjøring;demand;yes;3;5;;;
-uren_gangen;uren;Gangen;Gangen;demand;yes;4;6;;;
-ren_dk_ansvarsvakt;ren;Driftskoordinator;Driftskoordinator;demand;yes;5;;"DK;;DKK";"Bare den med DK/DKK-vaktkode (R26). Ansvarsvakten er ikke lenger en funksjon, men en markering på den som har ansvaret (D131) – på dagtid er det driftskoordinatoren. Id-en beholdes for gamle planer"
-ren_kontrollsone;ren;Kontrollsone;Kontrollsone;demand;yes;6;2;;yes;
-ren_arbeidsbord;ren;Arbeidsbord/brikkelegging;Brikkelegging;rest;yes;7;;;;Default-funksjon for hele avdelingen – absorberer alle som ikke trengs andre steder, også om natten (D13/D14). 10 arbeidsbord, 8 generiske bordtyper – se worktable_types.csv (D18)
-ren_sterrad;ren;Sterrad + poliklinikker/løspakk;Sterrad/poliklinikker;demand;yes;8;3;;;Én funksjon igjen fra R29 (slått sammen med Poliklinikker/løspakk, som før D43)
-steril_produksjon;steril;Produksjon, steril sone;Produksjon steril;adhoc_zone;yes;10;;;;"Bemannes via sonetotalen for steril sone; fordeles ad hoc innad i sonen"
-steril_gang_vognvask;steril;Gang/vognvaskere;Gang/vognvask;adhoc_zone;yes;11;;;;"Bemannes via sonetotalen; fordeles ad hoc. Heter «Gang/vognvaskemaskiner» i kompetansefilen"
-utpost_kir_pol;utpost;Kir. Pol.;Kir. Pol.;demand;no;12;;;;"Utposter er utenfor planleggingsomfanget inntil videre (D39); modellen beholdes klar for reaktivering"
-utpost_gastrolab;utpost;Gastrolab.;Gastrolab.;demand;no;13;;;;Utposter er utenfor planleggingsomfanget inntil videre (D39)
-utpost_kop_barn;utpost;KOP barn;KOP barn;demand;no;14;;;;Utposter er utenfor planleggingsomfanget inntil videre (D39)
-adhoc;adhoc;Ad hoc – avklar med leder;Ad hoc;adhoc;yes;15;;;;"Plassering uten fast funksjon; alle på vakt kan settes her. Brukes når ingen annen plass passer (P5, D115)"
+﻿function_id;zone_id;name;short_name;staffing_mode;active;sort_order;fill_priority;lead_codes;highlight;ansvar;notes
+uren_produksjon;uren;Produksjon, uren sone;Produksjon uren;remainder;yes;1;;;;;Default-funksjon i uren sone: alle øvrige i sonen plasseres her
+uren_daglige_rutiner;uren;Ansvar daglige rutiner (uren sone);Daglige rutiner;demand;yes;2;4;;;;
+uren_manuell_rengjoring;uren;Manuell rengjøring;Manuell rengjøring;demand;yes;3;5;;;;
+uren_gangen;uren;Gangen;Gangen;demand;yes;4;6;;;;
+ren_dk_ansvarsvakt;ren;Driftskoordinator;Driftskoordinator;demand;yes;5;;"DK;;;DKK";"Bare den med DK/DKK-vaktkode (R26). Ansvarsvakten er ikke lenger en funksjon, men en markering på den som har ansvaret (D131) – på dagtid er det driftskoordinatoren. Id-en beholdes for gamle planer"
+ren_kontrollsone;ren;Kontrollsone;Kontrollsone;demand;yes;6;2;;yes;;
+ren_arbeidsbord;ren;Arbeidsbord/brikkelegging;Brikkelegging;rest;yes;7;;;;2;Default-funksjon for hele avdelingen – absorberer alle som ikke trengs andre steder, også om natten (D13/D14). 10 arbeidsbord, 8 generiske bordtyper – se worktable_types.csv (D18)
+ren_sterrad;ren;Sterrad + poliklinikker/løspakk;Sterrad/poliklinikker;demand;yes;8;3;;;1;Én funksjon igjen fra R29 (slått sammen med Poliklinikker/løspakk, som før D43)
+steril_produksjon;steril;Produksjon, steril sone;Produksjon steril;adhoc_zone;yes;10;;;;;"Bemannes via sonetotalen for steril sone; fordeles ad hoc innad i sonen"
+steril_gang_vognvask;steril;Gang/vognvaskere;Gang/vognvask;adhoc_zone;yes;11;;;;;"Bemannes via sonetotalen; fordeles ad hoc. Heter «Gang/vognvaskemaskiner» i kompetansefilen"
+utpost_kir_pol;utpost;Kir. Pol.;Kir. Pol.;demand;no;12;;;;;"Utposter er utenfor planleggingsomfanget inntil videre (D39); modellen beholdes klar for reaktivering"
+utpost_gastrolab;utpost;Gastrolab.;Gastrolab.;demand;no;13;;;;;Utposter er utenfor planleggingsomfanget inntil videre (D39)
+utpost_kop_barn;utpost;KOP barn;KOP barn;demand;no;14;;;;;Utposter er utenfor planleggingsomfanget inntil videre (D39)
+adhoc;adhoc;Ad hoc – avklar med leder;Ad hoc;adhoc;yes;15;;;;;"Plassering uten fast funksjon; alle på vakt kan settes her. Brukes når ingen annen plass passer (P5, D115)"

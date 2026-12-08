@@ -6,7 +6,9 @@
 <p class="intro">Koder uten fast tid – typisk <code>DX</code> og <code>AX</code> fra vikarenheten – og vakter med
 <strong>delvis permisjon</strong> («A (permisjon)»: vakten er kortet ned, men eksporten sier ikke hvordan). Appen kan ikke
 vite når vakten er, så den holdes utenfor planen til du angir tiden. Skriv tiden (<kbd>8</kbd>, <kbd>830</kbd>,
-<kbd>15.30</kbd> …) eller dra over tidslinjen; pil opp/ned endrer med en halvtime. Ingenting lagres før du
+<kbd>15.30</kbd> …) eller dra over tidslinjen – den går fra 04 til 08 neste morgen, så en nattevakt er ett strekk;
+ta tak i en ende av tiden for å flytte bare den. Ved delvis permisjon viser en lys stripe vaktens vanlige tid.
+Pil opp/ned endrer med en halvtime. Ingenting lagres før du
 trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vaktkoder">Administrasjon → Vaktkoder</a>.</p>
 
 {% if melding %}<p class="note">{{ melding }}</p>{% endif %}
@@ -40,7 +42,8 @@ trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vakt
 
     {% for item in p["items"] %}
       {% set i = loop.index %}
-      <div class="uk-row {{ 'done' if item.done else 'open' }}" data-raw="{{ item.raw }}">
+      <div class="uk-row {{ 'done' if item.done else 'open' }}" data-raw="{{ item.raw }}"
+           {% if item.usual %}data-base-start="{{ item.usual[0] }}" data-base-end="{{ item.usual[1] }}"{% endif %}>
         <input type="hidden" name="date_{{ i }}" value="{{ item.date }}">
         <input type="hidden" name="raw_{{ i }}" value="{{ item.raw }}">
         <input type="hidden" name="old_start_{{ i }}" value="{{ item.start }}">
@@ -81,10 +84,13 @@ trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vakt
             <span class="uk-hint muted small" data-day="{{ item.date.strftime('%d.%m') }}"
                   data-prev="{{ item.previous_day.strftime('%d.%m') }}"></span>
           </div>
-          <div class="uk-ruler" aria-hidden="true" title="Dra for å velge tid">
-            <div class="uk-track">{% for h in range(48) %}<span data-slot="{{ h }}"{% if h % 2 == 0 %} class="hour"{% endif %}></span>{% endfor %}</div>
-            <div class="uk-ticks">{% for h in range(0, 25) %}<span style="left: {{ h / 24 * 100 }}%"{% if h % 6 == 0 %} class="major"{% endif %}>{{ "%02d"|format(h) }}</span>{% endfor %}</div>
+          {# 04:00 → 08:00 the next day (R29): a night (22–07) is one stretch, not two #}
+          <div class="uk-ruler" aria-hidden="true" title="Dra for å velge tid – eller ta tak i en ende og dra den">
+            <div class="uk-track">{% for h in range(56) %}<span data-slot="{{ h }}" class="{% if h % 2 == 0 %}hour{% endif %}{% if h < 6 or h >= 40 %} quiet{% endif %}{% if h == 40 %} midnight{% endif %}"></span>{% endfor %}</div>
+            <span class="uk-handle start" hidden></span><span class="uk-handle end" hidden></span>
+            <div class="uk-ticks">{% for h in range(0, 29, 2) %}<span style="left: {{ h / 28 * 100 }}%"{% if (h + 4) % 6 == 0 %} class="major"{% endif %}>{{ "%02d"|format((h + 4) % 24) }}</span>{% endfor %}</div>
           </div>
+          {% if item.usual %}<div class="muted small uk-baselegend"><span class="uk-basekey"></span> vaktens vanlige tid {{ item.usual[0] }}–{{ item.usual[1] }}</div>{% endif %}
         </div>
 
         <div class="uk-state">
@@ -126,13 +132,29 @@ bort og vakten dukker opp her igjen. Alt som lagres, logges.</p>
     if (e < s) text = text.replace("over midnatt", "natt " + out.dataset.prev + "–" + out.dataset.day);
     out.textContent = text;
   }
-  // The ruler shows the chosen time; a night wraps round to the morning.
+  // The ruler runs from 04:00 to 08:00 the next day: 56 half-hours (R29), so
+  // a night shift is one stretch. Minutes since midnight <-> slots.
+  var FIRST = 4 * 60, SLOTS = 56;
+  function slotOf(minutes) { return ((minutes - FIRST) % 1440 + 1440) % 1440 / 30; }
+  function span(s, e) {                    // [first slot, last slot + 1) for a time s–e, or null
+    if (s === null || e === null || s === e) return null;
+    var a = slotOf(s), b = slotOf(e);
+    if (b <= a) b += 48;                   // ends the next morning
+    return [a, Math.min(b, SLOTS)];
+  }
   function paint(row, s, e) {
+    var on = span(s, e), base = span(Clock.parse(row.dataset.baseStart || ""), Clock.parse(row.dataset.baseEnd || ""));
     row.querySelectorAll(".uk-track span").forEach(function (cell) {
-      var a = +cell.dataset.slot * 30, on = false;
-      if (s !== null && e !== null && s !== e) on = s < e ? (a >= s && a < e) : (a >= s || a < e);
-      cell.classList.toggle("on", on);
+      var k = +cell.dataset.slot;
+      cell.classList.toggle("on", !!on && k >= on[0] && k < on[1]);
+      cell.classList.toggle("base", !!base && k >= base[0] && k < base[1]);
     });
+    var hs = row.querySelector(".uk-handle.start"), he = row.querySelector(".uk-handle.end");
+    hs.hidden = he.hidden = !on;
+    if (on) {
+      hs.style.left = (on[0] / SLOTS * 100) + "%";
+      he.style.left = (on[1] / SLOTS * 100) + "%";
+    }
   }
   function previous(row, cls) {          // the nearest filled-in row above, in the same card
     var rows = Array.prototype.slice.call(row.closest(".uk-card").querySelectorAll(".uk-row"));
@@ -164,28 +186,47 @@ bort og vakten dukker opp her igjen. Alt som lagres, logges.</p>
       input.addEventListener("input", function () { hint(row); });
       input.addEventListener("change", function () { hint(row); });
     });
-    // Drag across the ruler: whole half-hours, from the first slot to the end of the last.
-    var track = row.querySelector(".uk-track"), anchor = null;
-    function slotAt(x) {
-      var box = track.getBoundingClientRect();
-      return Math.max(0, Math.min(47, Math.floor((x - box.left) / box.width * 48)));
+    // Drag across the ruler for a new time – or grab an end of the chosen
+    // time (or of the shift's usual time) and drag only that end (R29).
+    var ruler = row.querySelector(".uk-ruler"), track = row.querySelector(".uk-track"), drag = null;
+    function slotAt(x, edge) {             // edge: the nearest half-hour boundary, not the cell
+      var box = track.getBoundingClientRect(), f = (x - box.left) / box.width * SLOTS;
+      return edge ? Math.max(0, Math.min(SLOTS, Math.round(f))) : Math.max(0, Math.min(SLOTS - 1, Math.floor(f)));
     }
-    function setRange(a, b) {
-      var lo = Math.min(a, b), hi = Math.max(a, b);
-      start.value = Clock.format(lo * 30);
-      end.value = Clock.format((hi + 1) * 30);
+    function setSlots(a, b) {              // slots [a, b)
+      if (b <= a) return;
+      start.value = Clock.format((FIRST + a * 30) % 1440);
+      end.value = Clock.format((FIRST + b * 30) % 1440);
       start.setCustomValidity(""); end.setCustomValidity("");
+      row.closest("form").dataset.dirty = "1";
       hint(row);
     }
-    track.addEventListener("pointerdown", function (e) {
-      anchor = slotAt(e.clientX);
-      track.setPointerCapture(e.pointerId);
-      setRange(anchor, anchor);
+    ruler.addEventListener("pointerdown", function (e) {
+      var cur = span(Clock.parse(start.value), Clock.parse(end.value));
+      if (!cur) cur = span(Clock.parse(row.dataset.baseStart || ""), Clock.parse(row.dataset.baseEnd || ""));
+      var box = track.getBoundingClientRect(), px = function (k) { return box.left + k / SLOTS * box.width; };
+      if (cur && Math.abs(e.clientX - px(cur[0])) < 9) drag = {end: "start", other: cur[1]};
+      else if (cur && Math.abs(e.clientX - px(cur[1])) < 9) drag = {end: "end", other: cur[0]};
+      else { var k = slotAt(e.clientX); drag = {anchor: k}; setSlots(k, k + 1); }
+      if (drag.end) setSlots(cur[0], cur[1]);
+      ruler.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
-    track.addEventListener("pointermove", function (e) { if (anchor !== null) setRange(anchor, slotAt(e.clientX)); });
+    ruler.addEventListener("pointermove", function (e) {
+      if (!drag) {
+        var cur = span(Clock.parse(start.value), Clock.parse(end.value)) ||
+                  span(Clock.parse(row.dataset.baseStart || ""), Clock.parse(row.dataset.baseEnd || "")),
+            box = track.getBoundingClientRect();
+        var near = cur && [cur[0], cur[1]].some(function (k) { return Math.abs(e.clientX - (box.left + k / SLOTS * box.width)) < 9; });
+        ruler.style.cursor = near ? "ew-resize" : "";
+        return;
+      }
+      if (drag.end === "start") setSlots(Math.min(slotAt(e.clientX, true), drag.other - 1), drag.other);
+      else if (drag.end === "end") setSlots(drag.other, Math.max(slotAt(e.clientX, true), drag.other + 1));
+      else { var k = slotAt(e.clientX); setSlots(Math.min(drag.anchor, k), Math.max(drag.anchor, k) + 1); }
+    });
     ["pointerup", "pointercancel"].forEach(function (type) {
-      track.addEventListener(type, function () { anchor = null; });
+      ruler.addEventListener(type, function () { drag = null; });
     });
     hint(row);
   });

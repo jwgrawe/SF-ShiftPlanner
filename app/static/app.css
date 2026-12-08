@@ -413,13 +413,23 @@ details.logpanel[open] > summary { color: var(--ink); }
 /* Every whole hour labelled (R24); 00/06/12/18/24 a little darker to find your way. */
 .uk-ruler { position: relative; margin-top: 0.45rem; max-width: 44rem; user-select: none; touch-action: none; }
 .uk-track {
-  display: grid; grid-template-columns: repeat(48, 1fr); height: 1.3rem; cursor: crosshair;
+  display: grid; grid-template-columns: repeat(56, 1fr); height: 1.3rem; cursor: crosshair;
   border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--surface);
 }
 .uk-track span { border-left: 1px solid transparent; }
 .uk-track span.hour { border-left-color: var(--line); }
-.uk-track span:nth-child(-n+12), .uk-track span:nth-child(n+45) { background: var(--surface-2); }
+.uk-track span.quiet { background: var(--surface-2); }
+.uk-track span.midnight { border-left: 2px solid var(--ink-faint); }
+.uk-track span.base, .uk-basekey {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, color-mix(in srgb, var(--accent) 40%, transparent) 3px 5px);
+  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--accent) 55%, transparent); }
 .uk-track span.on { background: var(--accent); border-left-color: var(--accent); }
+.uk-handle { position: absolute; top: -3px; width: 10px; height: calc(100% - 0.95rem + 6px); margin-left: -5px;
+  border-radius: 3px; background: var(--surface); border: 2px solid var(--accent); cursor: ew-resize; z-index: 1; }
+.uk-handle[hidden] { display: none; }
+.uk-baselegend { margin-top: 0.15rem; }
+.uk-basekey { display: inline-block; width: 1.4rem; height: 0.7rem;
+  border: 1px solid var(--line); vertical-align: middle; margin-right: 0.25rem; }
 .uk-ticks { position: relative; height: 0.95rem; font-size: 0.66rem; color: var(--ink-faint);
   font-variant-numeric: tabular-nums; }
 .uk-ticks span.major { color: var(--ink-soft); font-weight: 700; }

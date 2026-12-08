@@ -47,6 +47,9 @@ WEIGHTS = {
     "target_first": 70.0,  # … when the target comes before structure (P3 «maal»)
     "balance": 10.0,      # × exposure share (0–1) × heavy hours: decides between equals, never causes a shortfall
     "churn": 3.0,         # per half moved from the earlier plan when re-planning
+    "ansvar_gap": 150.0,  # per hour nobody from the planned shifts can hold the ansvarsvakt (R29)
+    "ansvar_holder": 30.0,  # per holder: one person for the whole evening rather than two
+    "ansvar_fallback": 15.0,  # the holder on Arbeidsbord rather than Sterrad + poliklinikker
     "unplaced": 20.0,     # per half with no post: below an extra person's hours, above Arbeidsbord (0) –
                           # so someone who fits nowhere useful goes to «Ad hoc» (P5), never someone needed
 }

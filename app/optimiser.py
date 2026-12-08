@@ -1,6 +1,8 @@
 """The planner as an optimisation (R29, D140): the best plan for the day by
-the evaluator's own score (app.evaluate), found with an integer program
-(PuLP with the bundled CBC solver).
+the evaluator's own score (app.evaluate), found with an integer program:
+PuLP with the HiGHS solver (the highspy module – runs inside Python, so it
+works where group policy blocks separate programs), or CBC where HiGHS is
+missing and cbc.exe may run.
 
 One decision per *half* (a person's shift before / after their rotation
 point): which post. Hard rules are constraints – qualified, lead codes,
@@ -28,27 +30,45 @@ GAP = 1.0                # score points: «as good as the best» for any practic
 
 
 _STATUS: tuple[bool, str] | None = None
+_SOLVER: str | None = None          # "HiGHS" or "CBC" – the first that works here
+
+
+def _make_solver(name: str):
+    import pulp
+    if name == "HiGHS":
+        # In-process (the highspy module inside python.exe): works where group
+        # policy blocks separate programs such as cbc.exe (R29, WinError 1260).
+        return pulp.HiGHS(msg=MSG, timeLimit=TIME_LIMIT, gapAbs=GAP)
+    return pulp.PULP_CBC_CMD(msg=MSG, timeLimit=TIME_LIMIT, gapAbs=GAP)
 
 
 def status() -> tuple[bool, str]:
-    """(works, why not). Not just «can PuLP be imported»: a tiny problem is
-    actually solved once, since the solver is a separate program (cbc.exe)
-    that a locked-down PC may refuse to run even when PuLP imports fine."""
-    global _STATUS
+    """(works, which solver / why not). A tiny problem is actually solved
+    with each candidate, since importing PuLP proves little: CBC is a
+    separate program (cbc.exe) that a locked-down PC may refuse to run."""
+    global _STATUS, _SOLVER
     if _STATUS is None:
         try:
             import pulp
-            m = pulp.LpProblem("probe", pulp.LpMinimize)
-            v = pulp.LpVariable("v", cat="Binary")
-            m += v
-            m += v >= 1
-            m.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=10))
-            ok = m.sol_status == pulp.LpSolutionOptimal and (v.value() or 0) > 0.5
-            _STATUS = (ok, "" if ok else f"løseren svarte ikke riktig (status {pulp.LpStatus[m.status]})")
         except ImportError:
             _STATUS = (False, "PuLP er ikke installert")
-        except Exception as error:                   # e.g. cbc.exe blocked or missing
-            _STATUS = (False, f"{type(error).__name__}: {error}")
+            return _STATUS
+        problems = []
+        for name in ("HiGHS", "CBC"):
+            try:
+                m = pulp.LpProblem("probe", pulp.LpMinimize)
+                v = pulp.LpVariable("v", cat="Binary")
+                m += v
+                m += v >= 1
+                m.solve(_make_solver(name))
+                if m.sol_status == pulp.LpSolutionOptimal and (v.value() or 0) > 0.5:
+                    _SOLVER = name
+                    _STATUS = (True, name)
+                    return _STATUS
+                problems.append(f"{name}: svarte ikke riktig")
+            except Exception as error:                # not installed, or blocked
+                problems.append(f"{name}: {type(error).__name__}: {error}")
+        _STATUS = (False, "; ".join(problems))
     return _STATUS
 
 
@@ -189,6 +209,41 @@ def solve(problem: DayProblem) -> dict | None:
             m += occ >= x[key]
         cost.append(weight * occ)
 
+    # -- the ansvarsvakt (R29): when the DK isn't there, someone from the planned
+    # shifts holds it – and stays in ren sone all shift, on the same post, without
+    # rotating: Sterrad + poliklinikker/løspakk if possible (ansvar = 1), else
+    # Arbeidsbord (2). Mellomvakt never holds it (D131).
+    from app import ansvar as ansvar_mod
+    holder = {}
+    if problem.ansvar_posts and problem.ansvar_slots:
+        for person in problem.people.values():
+            if person.id not in problem.ansvar_people or person.category in ansvar_mod.NEVER or person.lead:
+                continue
+            hs = sorted(problem.halves_of(person.id), key=lambda h: h.start)
+            if not hs or any(not any((h.key, f) in x for f in problem.ansvar_posts) for h in hs
+                             if h.key not in fixed):
+                continue                                  # can't stand on an ansvarsvakt post
+            if any(h.key in fixed and fixed[h.key] not in problem.ansvar_posts for h in hs):
+                continue
+            a = pulp.LpVariable(f"ansvar_{person.id}", cat="Binary")
+            holder[person.id] = a
+            cost.append(w["ansvar_holder"] * a)
+            for h in hs:
+                m += pulp.lpSum(placed(h.key, f) for f in problem.ansvar_posts) >= a
+                fallback = pulp.lpSum(placed(h.key, f) for f, rank in problem.ansvar_posts.items() if rank > 1)
+                pen = pulp.LpVariable(f"ansvar_fb_{person.id}_{h.index}", lowBound=0)
+                m += pen >= fallback + a - 1
+                cost.append(w["ansvar_fallback"] * pen / len(hs))
+            for h0, h1 in zip(hs, hs[1:]):                # the same post all shift: no rotation
+                for f in problem.ansvar_posts:
+                    m += placed(h0.key, f) - placed(h1.key, f) <= 1 - a
+                    m += placed(h1.key, f) - placed(h0.key, f) <= 1 - a
+        for t in problem.ansvar_slots:
+            here = [a for e, a in holder.items() if any(h.share(t) >= 0.5 for h in problem.halves_of(e))]
+            gap = pulp.LpVariable(f"ansvar_gap_{t:%d%H}", lowBound=0)
+            m += pulp.lpSum(here) + gap >= 1
+            cost.append(w["ansvar_gap"] * gap)
+
     # -- re-planning: keep what the earlier plan had, where it costs nothing else
     for (k, f), var in x.items():
         before = problem.previous.get(k)
@@ -198,9 +253,10 @@ def solve(problem: DayProblem) -> dict | None:
     m += pulp.lpSum(cost)
     # Stop within GAP points of the best possible score: an hour short costs 100, so the last
     # fraction of a point only decides between equals – and proving that is what takes the time.
-    m.solve(pulp.PULP_CBC_CMD(msg=MSG, timeLimit=TIME_LIMIT, gapAbs=GAP))
+    m.solve(_make_solver(_SOLVER or "HiGHS"))
     if m.sol_status not in (pulp.LpSolutionOptimal, pulp.LpSolutionIntegerFeasible):
         return None
+    problem.holders = {e for e, a in holder.items() if (a.value() or 0) > 0.5}
     out = dict(fixed)
     for h in problem.halves:
         if h.key in fixed:

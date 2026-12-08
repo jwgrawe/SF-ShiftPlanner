@@ -86,6 +86,10 @@ class DayProblem:
     locked: dict = field(default_factory=dict)  # (person, half) -> (post, worktable)
     previous: dict = field(default_factory=dict)  # (person, half) -> post in the plan before re-planning
     handover: frozenset = frozenset()             # slots where two shift groups overlap (14–15): not «too many»
+    ansvar_posts: dict = field(default_factory=dict)   # post -> 1 (preferred) / 2: where a non-DK ansvarsvakt stands
+    ansvar_people: frozenset = frozenset()        # who may hold it (competency or lead code)
+    ansvar_slots: tuple = ()                      # slots the planned shifts must cover (not the DK's)
+    holders: set = field(default_factory=set)     # set by the optimiser: who holds it, all shift, in ren
     choice: dict = field(default_factory=dict)    # «Avvik og tiltak»
     exposure: dict = field(default_factory=dict)  # see build()
 
@@ -226,6 +230,18 @@ def build(conn: sqlite3.Connection, date: dt.date) -> DayProblem:
                 load[(h.key, f)] = (weighted, peak)
     share = {e: exposure.share(history.get(e, 0.0), worked.get(e, 0.0), average) for e in people}
 
+    # The ansvarsvakt (R29): by day the DK; otherwise someone from the planned
+    # shifts who stays in ren sone all shift – on Sterrad + poliklinikker/løspakk
+    # if possible, else on Arbeidsbord – and doesn't rotate.
+    from app import ansvar as ansvar_mod
+    ansvar_posts = {r[0]: int(r[1]) for r in conn.execute(
+        "SELECT function_id, ansvar FROM functions WHERE active = 'yes' AND COALESCE(ansvar, '') <> ''")}
+    leads = ansvar_mod.lead_codes(conn)
+    ansvar_people = frozenset((ansvar_mod.eligible(conn) | {e for e, sh in shifts.items() if sh["code"] in leads})
+                              & set(people))
+    lead_halves = [h for h in halves if people[h.person].lead]
+    ansvar_slots = tuple(t for t in slots if not any(h.share(t) >= 0.99 for h in lead_halves))
+
     return DayProblem(
         date=date, day_type=day_type, people=people, halves=halves, slots=slots,
         zone_of=dict(structure["zone_of"]),
@@ -234,7 +250,8 @@ def build(conn: sqlite3.Connection, date: dt.date) -> DayProblem:
         remainder=structure["remainder"], adhoc=structure["adhoc"],
         side_a=side_a, side_b=side_b,
         etter_behov=frozenset((f, c) for (f, c), mode in fmodes.items() if mode == "etter_behov"),
-        planned_posts=planned_posts, handover=handover, locked=locked, previous=previous, choice=contingency.values(conn),
+        planned_posts=planned_posts, handover=handover, locked=locked,
+        ansvar_posts=ansvar_posts, ansvar_people=ansvar_people, ansvar_slots=ansvar_slots, previous=previous, choice=contingency.values(conn),
         exposure={"threshold": rules["threshold"], "cap": rules["cap"], "target": rules["target"],
                   "week": week, "load": load, "share": share},
     )

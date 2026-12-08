@@ -292,7 +292,7 @@ def _write_placement(conn: sqlite3.Connection, date: dt.date, day, placement: di
         conn.executemany(
             "INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source, "
             "worktable_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", new_rows)
-        plan_ansvar(conn, date, None, source)
+        plan_ansvar(conn, date, None, source, prefer=day.holders)
     return len(new_rows)
 
 
@@ -666,7 +666,7 @@ def assign_worktables(conn: sqlite3.Connection, date_str: str, function_id: str 
 
 
 def plan_ansvar(conn: sqlite3.Connection, date: dt.date, shifts: dict | None = None,
-                source: str = "forslag") -> list[tuple]:
+                source: str = "forslag", prefer: set | None = None) -> list[tuple]:
     """The day's ansvarsvakt chain (D131): locked holds stay, the rest is
     planned around them. Returns the gaps. Call inside a transaction."""
     date_str = date.isoformat()
@@ -680,7 +680,10 @@ def plan_ansvar(conn: sqlite3.Connection, date: dt.date, shifts: dict | None = N
         if b <= a:
             b += dt.timedelta(days=1)
         fixed.append((row["employee_id"], a, b))
-    held, gaps = ansvar.chain(conn, date, shifts, fixed, ansvar.placements_of(conn, date))
+    if prefer is None:                     # re-planned later (an edit, an absence): keep who the plan chose
+        prefer = {r[0] for r in conn.execute("SELECT employee_id FROM ansvar_assignments WHERE plan_date = ?",
+                                             (date.isoformat(),))}
+    held, gaps = ansvar.chain(conn, date, shifts, fixed, ansvar.placements_of(conn, date), prefer)
     locked = {(e, a) for e, a, _ in fixed}
     conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ? AND locked = 0", (date_str,))
     conn.executemany(

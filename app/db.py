@@ -296,6 +296,9 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "functions", "lead_codes", "TEXT")
     # Rows the printed plan tints (R26: uren sone and kontrollsone, as on the old plan).
     _ensure_column(conn, "functions", "highlight", "TEXT")
+    # Where the ansvarsvakt stands when it isn't the DK (R29): 1 = preferred
+    # post (Sterrad + poliklinikker/løspakk), 2 = otherwise (Arbeidsbord).
+    _ensure_column(conn, "functions", "ansvar", "TEXT")
     for table in ("rotation_rules", "planner_settings"):
         _ensure_column(conn, table, "edited", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "plan_days", "manually_edited", "INTEGER NOT NULL DEFAULT 0")

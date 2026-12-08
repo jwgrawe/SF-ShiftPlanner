@@ -75,10 +75,10 @@ def main() -> None:
         from app import optimiser
         works, why = optimiser.status()
         if works:
-            print("Planleggeren: optimering (PuLP/CBC) virker.")
+            print(f"Planleggeren: optimering virker (PuLP/{why}).")
         else:
             print(f"Merk: optimeringen virker ikke her ({why}) – planleggeren bruker den enklere trinnvise metoden.\n"
-                  "  Mangler PuLP:  python -m pip install --user \"pulp[cbc]\"")
+                  "  Installer:  python -m pip install --user pulp highspy")
     if missing:
         raise SystemExit(
             f"Avhengigheter mangler ({', '.join(missing)}). Kjør først:\n"

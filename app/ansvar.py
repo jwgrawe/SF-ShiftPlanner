@@ -104,7 +104,7 @@ def placements_of(conn: sqlite3.Connection, date: dt.date) -> dict[str, list]:
 
 def chain(conn: sqlite3.Connection, date: dt.date, shifts: dict[str, dict],
           fixed: list[tuple[str, dt.datetime, dt.datetime]] = (),
-          placements: dict[str, list] | None = None) -> tuple[list, list]:
+          placements: dict[str, list] | None = None, prefer: set | None = None) -> tuple[list, list]:
     """Who holds the ansvarsvakt when: ([(employee, start, end)], [(gap start, gap end)]).
     `shifts` is planner.day_shifts(); `fixed` are locked holds kept as they are;
     `placements` (placements_of) keeps it in ren sone – without them (no plan
@@ -120,6 +120,7 @@ def chain(conn: sqlite3.Connection, date: dt.date, shifts: dict[str, dict],
     holds = recent_holds(conn, date)
     date_str = date.isoformat()
     ren = lead_zone(conn) if placements is not None else None
+    prefer = prefer or set()
     placements = placements or {}
 
     def tie(e: str) -> str:
@@ -158,6 +159,7 @@ def chain(conn: sqlite3.Connection, date: dt.date, shifts: dict[str, dict],
         if not options:
             return None
         return min(options, key=lambda o: (shifts[o[0]]["code"] not in leads,     # the DK first
+                                           o[0] not in prefer,                    # the one the plan chose (R29)
                                            -o[1].timestamp(),                     # stays longest
                                            holds.get(o[0], 0), tie(o[0])))        # held it least
 

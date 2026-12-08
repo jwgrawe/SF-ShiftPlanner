@@ -175,6 +175,23 @@ class PlannedDaysTest(unittest.TestCase):
                 t += dt.timedelta(minutes=30)
         self.assertTrue(night)
 
+    def test_the_evening_ansvarsvakt_stays_put_on_sterrad(self):
+        """R29: outside the DK's hours the ansvarsvakt is someone who stays in ren
+        sone all shift on the same post – Sterrad + poliklinikker/løspakk if possible,
+        else Arbeidsbord – and doesn't rotate."""
+        holds = ansvar.stored(self.conn, self.tuesday)
+        evening = next(h for h in holds if h["start"] >= "14:00" and h["start"] < "22:00")
+        posts = [r[0] for r in self.conn.execute(
+            "SELECT function_id FROM assignments WHERE plan_date = ? AND employee_id = ? ORDER BY start",
+            (self.tuesday.isoformat(), evening["employee_id"]))]
+        self.assertGreaterEqual(len(posts), 2)                       # a shift across the rotation …
+        self.assertEqual(len(set(posts)), 1, posts)                  # … on one post all along
+        self.assertIn(posts[0], ("ren_sterrad", "ren_arbeidsbord"))
+        qualified = {r[0] for r in self.conn.execute(
+            "SELECT employee_id FROM employee_competencies WHERE competency_id = 'sterrad' AND status = 'qualified'")}
+        if evening["employee_id"] in qualified:
+            self.assertEqual(posts[0], "ren_sterrad")                # the preferred post when they can
+
     def test_nobody_moves_against_the_rotation_rule(self):
         """R29/A1–A2: at a rotation point people stay, swap uren ↔ Arbeidsbord,
         or go to/from Arbeidsbord – never ren ↔ steril, nor within uren."""
