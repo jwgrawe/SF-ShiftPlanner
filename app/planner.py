@@ -233,12 +233,22 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
 
     The optimiser (app.optimiser, D140) when PuLP is installed; otherwise –
     or if it finds no solution – the step-by-step planner."""
-    from app import optimiser, problem as problem_mod
+    from app import applog, optimiser, problem as problem_mod
     if ENGINE == "optimal" and optimiser.available():
-        day = problem_mod.build(conn, date)
-        placement = optimiser.solve(day)
-        if placement is not None:
-            return _write_placement(conn, date, day, placement, source)
+        try:
+            day = problem_mod.build(conn, date)
+            placement = optimiser.solve(day)
+            if placement is not None:
+                return _write_placement(conn, date, day, placement, source)
+            reason = "fant ingen løsning"
+        except Exception as error:                  # never leave the managers without a plan
+            import traceback
+            traceback.print_exc()
+            if conn.in_transaction:
+                conn.rollback()
+            reason = f"{type(error).__name__}: {error}"
+        applog.write(conn, "plan", f"Optimeringen virket ikke for {date:%d.%m.%Y} ({reason}) – "
+                                   "brukte den trinnvise planleggeren.")
     return suggest_day_greedy(conn, date, source)
 
 

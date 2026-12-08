@@ -135,5 +135,67 @@ class FallbackTest(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class RobustnessTest(unittest.TestCase):
+    """A solver that can't run (e.g. cbc.exe blocked on a locked-down PC) or a
+    day that fails must never end in «Internal Server Error»."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.saved = (db.DEMO_DB_PATH, db.MODE)
+        db.DEMO_DB_PATH = self.tmp / "demo.db"
+        db.set_mode("demo")
+        self.conn = db.get_conn()
+        db.init_schema(self.conn)
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        with self.conn:
+            importer.import_seed(self.conn, people=True)
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        demo.ensure(self.conn)
+        self.day = dt.date.today() + dt.timedelta(days=15)
+        while self.day.weekday() > 4:
+            self.day += dt.timedelta(days=1)
+
+    def tearDown(self):
+        self.conn.close()
+        db.DEMO_DB_PATH, mode = self.saved
+        db.set_mode(mode)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_a_solver_that_fails_falls_back_and_says_why(self):
+        saved = optimiser.available, optimiser.solve
+        optimiser.available = lambda: True
+
+        def broken(_):
+            raise PermissionError("[WinError 5] Ingen tilgang: cbc.exe")
+        optimiser.solve = broken
+        try:
+            self.assertGreater(planner.suggest_day(self.conn, self.day), 0)       # a plan all the same
+        finally:
+            optimiser.available, optimiser.solve = saved
+        log = [r[0] for r in self.conn.execute("SELECT text FROM import_log WHERE area = 'plan'")]
+        self.assertTrue(any("Optimeringen virket ikke" in line and "cbc.exe" in line for line in log), log)
+
+    def test_a_day_that_fails_is_reported_not_crashed(self):
+        from tests.test_access import call
+        saved = planner.suggest_day
+        bad = self.day
+
+        def flaky(conn, date, source="forslag"):
+            if date == bad:
+                raise ValueError("noe rart i dataene")
+            return saved(conn, date, source)
+        planner.suggest_day = flaky
+        try:
+            status, headers, _, _ = call("POST", "/plan/generer", body=f"start={bad}&days=2".encode())
+        finally:
+            planner.suggest_day = saved
+        self.assertEqual(status, 303)
+        location = headers.get("location", [""])[0]
+        self.assertIn("melding=", location)
+        status, _, text, _ = call("GET", location)
+        self.assertEqual(status, 200)
+        self.assertIn("Kunne ikke lage forslag for", text)
+
+
 if __name__ == "__main__":
     unittest.main()

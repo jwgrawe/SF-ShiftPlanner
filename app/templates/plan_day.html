@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ weekday }} {{ plan_date.strftime("%d.%m") }} – SF-Planlegger{% endblock %}
 {% block content %}
+{% if request.query_params.get('melding') %}<p class="note">{{ request.query_params.get('melding') }}</p>{% endif %}
 <h1>
   {{ weekday }} {{ plan_date.strftime("%d.%m.%Y") }}
   {% if day_kind == "weekend_holiday" %}<span class="badge soft">helg/helligdag</span>{% endif %}

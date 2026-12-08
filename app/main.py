@@ -451,6 +451,13 @@ async def plan_grid_change(request: Request):
             applog.write(conn, "plan", f"Plan {plan_date:%d.%m.%Y} (rutenett): {message}")
         except editor.EditError as error:
             ok, message = False, str(error)
+        except Exception as error:                   # show it, don't crash the page
+            import traceback
+            traceback.print_exc()
+            if conn.in_transaction:
+                conn.rollback()
+            ok, message = False, f"Noe gikk galt ({type(error).__name__}: {error}). Ingenting er endret – send gjerne feilen videre."
+            applog.write(conn, "plan", f"Plan {plan_date:%d.%m.%Y} (rutenett): feil – {type(error).__name__}: {error}")
         model = _grid_model(conn, plan_date)
     finally:
         conn.close()
@@ -464,19 +471,31 @@ async def plan_generate(request: Request):
     start = dt.date.fromisoformat(str(form["start"]))
     days = int(str(form.get("days", "7")))
     conn = get_conn()
+    failed = []
     try:
         made = []
         for offset in range(days):
             date = start + dt.timedelta(days=offset)
             if planner.day_roster(conn, date):
-                planner.suggest_day(conn, date)
-                made.append(date)
+                try:
+                    planner.suggest_day(conn, date)
+                    made.append(date)
+                except Exception as error:          # one bad day must not stop the week
+                    import traceback
+                    traceback.print_exc()
+                    if conn.in_transaction:
+                        conn.rollback()
+                    failed.append(date)
+                    applog.write(conn, "plan", f"Forslag for {date:%d.%m.%Y} feilet: {type(error).__name__}: {error}")
         if made:
             applog.write(conn, "plan", f"Forslag laget for {made[0]:%d.%m.%Y}"
                                        f"{f'–{made[-1]:%d.%m.%Y}' if len(made) > 1 else ''}.")
     finally:
         conn.close()
     target = str(form.get("back", f"/plan/uke?start={service.monday_of(start)}"))
+    if failed:
+        return back(target, "Kunne ikke lage forslag for " + ", ".join(f"{d:%d.%m}" for d in failed)
+                    + ". Feilen står i terminalvinduet og i loggen (Administrasjon) – send den gjerne videre.")
     return RedirectResponse(target, status_code=303)
 
 

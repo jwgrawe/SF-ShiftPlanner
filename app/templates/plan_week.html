@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Uke {{ iso_week }} – SF-Planlegger{% endblock %}
 {% block content %}
+{% if request.query_params.get('melding') %}<p class="note">{{ request.query_params.get('melding') }}</p>{% endif %}
 <h1>Uke {{ iso_week }} <span class="muted" style="font-size:1rem">{{ monday.strftime("%d.%m.%Y") }} –</span></h1>
 {% if missing.upcoming %}
   <div class="note"><strong>{{ missing.upcoming }} vakt{{ "er" if missing.upcoming != 1 }} denne uken mangler tid</strong>

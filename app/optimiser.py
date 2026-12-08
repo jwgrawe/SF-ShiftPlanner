@@ -27,12 +27,33 @@ MSG = False
 GAP = 1.0                # score points: «as good as the best» for any practical purpose
 
 
+_STATUS: tuple[bool, str] | None = None
+
+
+def status() -> tuple[bool, str]:
+    """(works, why not). Not just «can PuLP be imported»: a tiny problem is
+    actually solved once, since the solver is a separate program (cbc.exe)
+    that a locked-down PC may refuse to run even when PuLP imports fine."""
+    global _STATUS
+    if _STATUS is None:
+        try:
+            import pulp
+            m = pulp.LpProblem("probe", pulp.LpMinimize)
+            v = pulp.LpVariable("v", cat="Binary")
+            m += v
+            m += v >= 1
+            m.solve(pulp.PULP_CBC_CMD(msg=False, timeLimit=10))
+            ok = m.sol_status == pulp.LpSolutionOptimal and (v.value() or 0) > 0.5
+            _STATUS = (ok, "" if ok else f"løseren svarte ikke riktig (status {pulp.LpStatus[m.status]})")
+        except ImportError:
+            _STATUS = (False, "PuLP er ikke installert")
+        except Exception as error:                   # e.g. cbc.exe blocked or missing
+            _STATUS = (False, f"{type(error).__name__}: {error}")
+    return _STATUS
+
+
 def available() -> bool:
-    try:
-        import pulp  # noqa: F401
-    except ImportError:
-        return False
-    return True
+    return status()[0]
 
 
 def _tie(problem: DayProblem, person: str, post: str) -> float:

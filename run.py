@@ -70,10 +70,15 @@ def main() -> None:
     except Exception:
         if importlib.util.find_spec("tzdata") is None:
             missing.append("tzdata")
-    if importlib.util.find_spec("pulp") is None and not missing:
+    if not missing:
         # Not required: without it the planner falls back to the step-by-step version (D140).
-        print("Merk: PuLP er ikke installert – planleggeren bruker den enklere trinnvise metoden.\n"
-              "  Installer med:  python -m pip install --user \"pulp[cbc]\"")
+        from app import optimiser
+        works, why = optimiser.status()
+        if works:
+            print("Planleggeren: optimering (PuLP/CBC) virker.")
+        else:
+            print(f"Merk: optimeringen virker ikke her ({why}) – planleggeren bruker den enklere trinnvise metoden.\n"
+                  "  Mangler PuLP:  python -m pip install --user \"pulp[cbc]\"")
     if missing:
         raise SystemExit(
             f"Avhengigheter mangler ({', '.join(missing)}). Kjør først:\n"
