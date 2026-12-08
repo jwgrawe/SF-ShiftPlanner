@@ -31,7 +31,7 @@ class StaffingTest(unittest.TestCase):
 
     def test_the_model_shows_what_the_planner_uses(self):
         rows = staffing.model(self.conn)["rows"]
-        self.assertTrue(rows[0]["label"].startswith("Uren sone – i alt"))
+        self.assertTrue(rows[0]["label"].startswith("Uren sone – totalt"))
         self.assertTrue(all(r["row_type"] != "total_on_duty" for r in rows))
         self.assertEqual(self.row("Kontrollsone")["hours"][7:12], [1, 1, 1, 1, 2])
 
@@ -50,18 +50,20 @@ class StaffingTest(unittest.TestCase):
     def test_every_function_is_in_the_table(self):
         model = staffing.model(self.conn)
         listed = {(sec["zone_id"], r["label"]): r["kind"] for sec in model["sections"] for r in sec["rows"]}
-        self.assertEqual([sec["name"] for sec in model["sections"]], ["Uren sone", "Ren sone", "Steril sone"])
+        self.assertEqual([sec["name"] for sec in model["sections"]], ["Uren sone", "Ren sone", "Steril sone", "Utposter"])
+        self.assertTrue(model["sections"][-1]["inactive"])                    # shown, not planned (R29/5)
+        self.assertEqual(listed[("ren", "Ren sone – totalt")], "total")       # «totalt» for every zone
         shown = {f for sec in model["sections"] for r in sec["rows"] for f in r.get("function_ids", "").split(";")}
         active = {r[0] for r in self.conn.execute(
             "SELECT function_id FROM functions WHERE active = 'yes' AND staffing_mode <> 'adhoc'")}
         self.assertEqual(active - shown, set())                         # each one, under its zone's header
-        self.assertEqual(listed[("uren", "Produksjon")], "rest")                    # uren: the rest of «i alt»
+        self.assertEqual(listed[("uren", "Produksjon")], "rest")                    # uren: the rest of «totalt»
         self.assertEqual(listed[("ren", "Driftskoordinator")], "info")             # by its shift code
         self.assertEqual(listed[("ren", "Ansvarsvakt")], "info")
-        self.assertEqual(listed[("ren", "Arbeidsbord/brikkelegging")], "info")    # ren has no «i alt»: the rest
+        self.assertEqual(listed[("ren", "Arbeidsbord/brikkelegging")], "info")    # the department's rest
         self.assertEqual(listed[("steril", "Gang/vognvaskere")], "info")              # steril: ad hoc in the zone
         self.assertEqual(listed[("ren", "Sterrad + poliklinikker/løspakk")], "fn")    # one function (R29)
-        self.assertEqual(listed[("steril", "Steril sone – i alt")], "total")
+        self.assertEqual(listed[("steril", "Steril sone – totalt")], "total")
         self.assertEqual(listed[("steril", "Produksjon")], "info")
 
     def test_a_function_without_numbers_gets_them_when_saved(self):

@@ -144,38 +144,26 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
         findings.append({"level": "info", "kind": "draft", "date": plan_date,
                          "text": "Planen er et utkast – den vises ikke på tavlen før den publiseres."})
 
-    names = {row["function_id"]: row["name"] for row in conn.execute(
-        "SELECT function_id, name FROM functions")}
-    zone_names = {row["zone_id"]: row["name"] for row in conn.execute(
-        "SELECT zone_id, name FROM zones")}
-    coverage = _coverage(conn, plan_date)
-    lead_functions = {r[0] for r in conn.execute(
-        "SELECT function_id FROM functions WHERE COALESCE(lead_codes, '') <> ''")}
-
-    for group in _demand_groups(conn, day_type):
-        if group["row_type"] == "zone_total":
-            function_ids = [row["function_id"] for row in conn.execute(
-                "SELECT function_id FROM functions WHERE zone_id = ?", (group["zone_id"],))]
-            label = zone_names.get(group["zone_id"], group["zone_id"])
-        else:
-            function_ids = group["function_ids"]
-            label = " / ".join(names.get(f, f) for f in function_ids)
-        missing = [
-            hour for hour, required in sorted(group["hours"].items())
-            if required > sum(coverage[f].get(hour, 0) for f in function_ids)
-        ]
-        if not missing:
-            continue
-        # A function with lead codes (DK/DKK → DK/ansvarsvakt) is the one
-        # that must never be empty (D41/D57/D109).
-        is_lead = bool(set(function_ids) & lead_functions)
-        findings.append({
-            "level": "alert" if is_lead else "warn",
-            "kind": "shortfall", "date": plan_date,
-            "text": (f"Ingen på {label} kl. {_hour_ranges(missing)}."
-                     if is_lead else
-                     f"For få på {label} kl. {_hour_ranges(missing)}."),
-        })
+    # Short against Grunnbemanning: the evaluator's own measure (D140), so the
+    # warning, the editor's badges and the planner agree – only the hours
+    # someone is planned for (not nights while nights are «bare ansvarsvakten»).
+    from app import evaluate, problem as problem_mod
+    names = {row["function_id"]: row["name"] for row in conn.execute("SELECT function_id, name FROM functions")}
+    zone_names = {row["zone_id"]: row["name"] for row in conn.execute("SELECT zone_id, name FROM zones")}
+    day = problem_mod.build(conn, plan_date)
+    if day.halves:
+        ev = evaluate.evaluate(day, evaluate.placement_from_rows(day, service.day_assignments(conn, plan_date)))
+        short_hours: dict = defaultdict(set)
+        for (posts, t), missing in ev.short.items():
+            if missing >= 0.5:                      # a person missing for at least half the hour
+                short_hours[("fn", tuple(sorted(posts)))].add(t.hour)
+        for (zone, t), missing in ev.zone_short.items():
+            if missing >= 0.5:
+                short_hours[("zone", zone)].add(t.hour)
+        for (kind, what), hours in sorted(short_hours.items(), key=lambda kv: (kv[0][0] != "zone", str(kv[0][1]))):
+            label = zone_names.get(what, what) if kind == "zone" else " / ".join(names.get(f, f) for f in what)
+            findings.append({"level": "warn", "kind": "shortfall", "date": plan_date,
+                             "text": f"For få på {label} kl. {_hour_ranges(sorted(hours, key=lambda h: (h - 7) % 24))}."})
 
     # The ansvarsvakt (D131): one person at all times; a gap is for the
     # managers to solve – ask someone to start earlier or stay longer.

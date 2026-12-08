@@ -1,24 +1,6 @@
-{% extends "base.html" %}
-{% block title %}Rediger {{ weekday|lower }} {{ plan_date.strftime("%d.%m") }} – SF-Planlegger{% endblock %}
-{% block content %}
-<h1>Rediger plan – {{ weekday }} {{ plan_date.strftime("%d.%m.%Y") }}
-  {% if status == "published" %}<span class="badge published">publisert</span>
-  {% elif status == "draft" %}<span class="badge draft">utkast</span>{% endif %}</h1>
-<p>
-  <a href="/plan/dag/rutenett?date={{ prev_date }}">&larr; forrige dag</a> ·
-  <a href="/plan/dag?date={{ plan_date }}">tilbake til dagen</a> ·
-  <a href="/plan/utskrift?fra={{ plan_date }}&tilbake=/plan/dag/rutenett?date={{ plan_date }}">utskrift</a> ·
-  <a href="/plan/dag/rutenett?date={{ next_date }}">neste dag &rarr;</a>
-</p>
-<p class="muted small pe-help"><strong>Dra</strong> et navn til en annen rad for å flytte personen (den halvdelen av vakten –
-  du får tilbud om å ta hele vakten etterpå). <strong>Dobbeltklikk</strong> et navn for å bytte plass med en annen hele dagen,
-  gjøre personen til ansvarsvakt eller låse plasseringen. Hold musen over et navn for å se personen i hele planen.
-  Alt lagres med en gang og kan angres.</p>
-
-<div id="pe-wrap">{% include "_plan_editor.html" %}</div>
+{# The plan editor's behaviour (D135, R29): included where the editor is shown. #}
 <div id="pe-toast" class="pe-toast" hidden></div>
 <div id="pe-menu" class="pe-menu" hidden></div>
-
 <script>
 (function () {
   var wrap = document.getElementById("pe-wrap");
@@ -64,7 +46,9 @@
     var b = e.target.closest("[data-op]");
     if (!b || b.disabled) return;
     if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
-    send({ op: b.dataset.op });
+    var fields = { op: b.dataset.op };
+    if (b.dataset.fravaer) fields.fravaer = b.dataset.fravaer;
+    send(fields);
   });
   document.addEventListener("keydown", function (e) {           // a courtesy; everything works by mouse
     if ((e.ctrlKey || e.metaKey) && e.key === "z" && !/INPUT|TEXTAREA/.test(e.target.tagName)) {
@@ -126,6 +110,43 @@
     });
   });
 
+  // ---- absence (R29): pick a person, the hours they are away, «Meld borte»
+  function awayFor(emp) {
+    var sel = document.getElementById("pe-away-who");
+    if (!sel) return;
+    sel.value = emp;
+    fillAway();
+    document.getElementById("pe-away").scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById("pe-away-fra").focus();
+  }
+  function fillAway() {
+    var sel = document.getElementById("pe-away-who"), opt = sel && sel.selectedOptions[0];
+    if (!opt || !opt.value) return;
+    document.getElementById("pe-away-fra").value = opt.dataset.start;
+    document.getElementById("pe-away-til").value = opt.dataset.end;
+  }
+  function hhmm(minutes) {
+    minutes = (minutes + 1440) % 1440;
+    return String(Math.floor(minutes / 60)).padStart(2, "0") + ":" + String(minutes % 60).padStart(2, "0");
+  }
+  function mins(t) { var p = t.split(":"); return +p[0] * 60 + +p[1]; }
+  wrap.addEventListener("change", function (e) { if (e.target.id === "pe-away-who") fillAway(); });
+  wrap.addEventListener("click", function (e) {
+    var q = e.target.closest("[data-away]");
+    if (!q) return;
+    var opt = document.getElementById("pe-away-who").selectedOptions[0];
+    if (!opt || !opt.value) { showToast("Velg hvem som er borte først.", false); return; }
+    var s = mins(opt.dataset.start), t = mins(opt.dataset.end), fra = document.getElementById("pe-away-fra"),
+        til = document.getElementById("pe-away-til");
+    if (q.dataset.away === "hele") { fra.value = opt.dataset.start; til.value = opt.dataset.end; }
+    if (q.dataset.away === "forste") { fra.value = opt.dataset.start; til.value = hhmm(s + 60); }
+    if (q.dataset.away === "siste") { fra.value = hhmm(t - 60); til.value = opt.dataset.end; }
+    if (q.dataset.away === "send") {
+      var whole = fra.value === opt.dataset.start && til.value === opt.dataset.end;
+      send({ op: "fravaer", ansatt: opt.value, fra: whole ? "" : fra.value, til: whole ? "" : til.value });
+    }
+  });
+
   // ---- double-click menu
   function closeMenu() { menu.hidden = true; menu.innerHTML = ""; }
   document.addEventListener("click", function (e) { if (!menu.contains(e.target)) closeMenu(); });
@@ -144,6 +165,7 @@
     h.innerHTML = "<b></b> <small></small>"; h.querySelector("b").textContent = name;
     h.querySelector("small").textContent = chip.dataset.hours; menu.appendChild(h);
     item("Gjør til ansvarsvakt (hele vakten)", function () { closeMenu(); send({ op: "ansvar", ansatt: emp }); });
+    item("Meld borte …", function () { closeMenu(); awayFor(emp); });
     item(locked ? "Lås opp plasseringen" : "Lås plasseringen", function () {
       closeMenu(); send({ op: locked ? "laas-opp" : "laas", ansatt: emp });
     });
@@ -181,4 +203,3 @@
   });
 })();
 </script>
-{% endblock %}

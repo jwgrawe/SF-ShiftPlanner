@@ -142,6 +142,11 @@ def plan_structure(conn: sqlite3.Connection) -> dict:
     total_zones = {r[0] for r in conn.execute(
         "SELECT DISTINCT zone_id FROM staffing_demand WHERE row_type = 'zone_total' "
         "AND category = 'normal' AND zone_id IS NOT NULL")}
+    # The department's rest (Arbeidsbord) is explicit – staffing_mode «rest»
+    # (R29): everyone not needed elsewhere goes there, and a «totalt» for its
+    # zone is only a minimum. A zone with a «totalt» and a «remainder» post
+    # (uren/steril produksjon) fills that post up to the total.
+    rest = next((f["function_id"] for f in functions if f["staffing_mode"] == "rest"), None)
     zone_fill = {}
     for zone in zone_order:
         if zone in total_zones:
@@ -149,8 +154,8 @@ def plan_structure(conn: sqlite3.Connection) -> dict:
                          and f["staffing_mode"] in ("remainder", "adhoc_zone")), None)
             if fill:
                 zone_fill[zone] = fill
-    remainder = next((f["function_id"] for f in functions if f["staffing_mode"] == "remainder"
-                      and f["zone_id"] not in zone_fill), None)
+    remainder = rest or next((f["function_id"] for f in functions if f["staffing_mode"] == "remainder"
+                              and f["zone_id"] not in zone_fill), None)
     return {
         "zone_of": {f["function_id"]: f["zone_id"] for f in functions},
         "fill_order": [f["function_id"] for f in sorted(

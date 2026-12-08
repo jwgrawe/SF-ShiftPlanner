@@ -72,7 +72,7 @@ def main() -> int:
     for row in functions:
         if row["zone_id"] not in zone_ids:
             errors.append(f"functions.csv: unknown zone_id {row['zone_id']!r}")
-        if row["staffing_mode"] not in {"demand", "remainder", "adhoc_zone", "adhoc"}:
+        if row["staffing_mode"] not in {"demand", "remainder", "rest", "adhoc_zone", "adhoc"}:
             errors.append(
                 f"functions.csv: {row['function_id']}: bad staffing_mode {row['staffing_mode']!r}"
             )

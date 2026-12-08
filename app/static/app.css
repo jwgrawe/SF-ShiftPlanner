@@ -874,6 +874,10 @@ table.bm-grid th, table.bm-grid td { padding: 0; text-align: center; }
   font-style: italic; cursor: default; }
 .bm-calc.over { background: var(--alert-bg); color: var(--alert-ink); font-weight: 700; }
 .bm-restnote { font-size: 0.7rem; color: var(--ink-faint); font-style: italic; }
+.bm-grid tbody.bm-inactive { opacity: 0.55; }
+.bm-grid tbody.bm-inactive tr.bm-zonehead th { background: var(--ink-faint) !important; }
+.bm-parked { font-weight: 600; letter-spacing: 0; text-transform: none; font-size: 0.72rem; margin-left: 0.4rem;
+  background: rgba(255, 255, 255, 0.25); border-radius: 999px; padding: 0 0.4rem; }
 .bm-grid tr.bm-info td { text-align: left; font-size: 0.82rem; color: var(--ink-soft); font-style: italic;
   padding: 0.25rem 0.6rem; border: 1px solid var(--line); background: var(--surface-2); }
 .bm-groups th, .bm-modes tbody th, .bm-modes tr th:first-child { text-transform: none; letter-spacing: 0;
@@ -943,3 +947,11 @@ td.pe-cell.pe-nocomp.pe-over { outline-color: #b3261e; }
 @media print {
   table.pg tr.pg-subhead .pg-label { background: #e4ebee !important; }
 }
+
+/* Absence in the editor (R29/E8) */
+.pe-away { margin-top: 1rem; }
+.pe-away-list { list-style: none; margin: 0 0 0.6rem; padding: 0; }
+.pe-away-list li { display: flex; gap: 0.6rem; align-items: center; padding: 0.2rem 0; }
+.pe-away-form { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+.pe-away-form select, .pe-away-form input { font: inherit; padding: 0.25rem 0.4rem; }
+.pe-away-quick { display: inline-flex; gap: 0.3rem; }

@@ -99,16 +99,19 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
    its real time is entered; for partial leave the shift's usual time is
    offered to adjust. Absence and leave codes on their own («SE», «PLB») just
    mean the person is away – the app keeps no record of which code (D125).
-4. **Adjust the plan** with the mouse: a day's plan → **Rediger planen**
-   shows the day as the printed grid. Drag a name to another row to move
-   that half of the shift (a «Hele vakten» button follows to take the whole
-   shift); double-click a name to swap places with someone for the whole
-   day, make them the ansvarsvakt or lock/unlock them. While dragging, rows
-   they lack competency for turn red; small badges show too few (−1) or too
-   many (+1) against Grunnbemanning; hovering a name lights the person up across
-   the plan. Every change is saved at once, locked against new proposals,
-   and can be undone (↶ Angre, Ctrl+Z). The old list editor is still there
-   as «Rediger som liste».
+4. **Adjust the plan** with the mouse: a day's plan opens as the printed
+   grid, ready to edit («Tidslinje» and «Tidsblokker» are a click away).
+   Drag a name to another row to move that half of the shift (a «Hele
+   vakten» button follows to take the whole shift); double-click a name to
+   swap places with someone for the whole day, make them the ansvarsvakt,
+   report them away or lock/unlock them. While dragging, rows they lack
+   competency for turn red; small badges show too few (−1) or too many (+1)
+   against Grunnbemanning; hovering a name lights the person up across the
+   plan. **Fravær** is reported below the grid: who, from–to (quick buttons
+   for the first/last hour or the whole shift) – no reason is stored. Only
+   those hours come out of the plan; the rest stands, and a gap shows as −1.
+   Every change is saved at once, locked against new proposals, and can be
+   undone (↶ Angre, Ctrl+Z).
 5. **Print the plan to hang up** (until the board screen is in place):
    «I dag» has **Skriv ut i dag** / **Skriv ut i morgen**, a day's plan has
    **Skriv ut**, and the week view has **Skriv ut uken** (one page per day).

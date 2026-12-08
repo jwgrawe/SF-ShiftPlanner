@@ -98,4 +98,37 @@
     {% endif %}
   </aside>
   </div>
+
+  {# ---- absence (R29/E8): no reason, no note – only who and when #}
+  {% if away_people or away %}
+  <section class="card pe-away" id="pe-away">
+    <h2 class="bm-h">Fravær</h2>
+    {% if away %}
+      <ul class="pe-away-list">
+        {% for a in away %}<li><b>{{ a.display_name }}</b> borte {% if a.start %}{{ a.start }}–{{ a.end }}{% else %}hele vakten{% endif %}
+          <button class="btn secondary small" type="button" data-op="fravaer-fjern" data-fravaer="{{ a.absence_id }}"
+                  data-confirm="Fjerne fraværet til {{ a.display_name }}? Planen endres ikke av det – dra personen inn igjen der det trengs.">Fjern</button></li>{% endfor %}
+      </ul>
+    {% endif %}
+    {% if away_people %}
+    <div class="pe-away-form">
+      <label>Hvem <select id="pe-away-who">
+        <option value="">– velg –</option>
+        {% for p in away_people %}<option value="{{ p.employee_id }}" data-start="{{ p.start }}" data-end="{{ p.end }}">{{ p.name }} ({{ p.start }}–{{ p.end }})</option>{% endfor %}
+      </select></label>
+      <label>Borte fra <input type="time" id="pe-away-fra" step="900"></label>
+      <label>til <input type="time" id="pe-away-til" step="900"></label>
+      <span class="pe-away-quick">
+        <button class="btn secondary small" type="button" data-away="forste">Første time</button>
+        <button class="btn secondary small" type="button" data-away="siste">Siste time</button>
+        <button class="btn secondary small" type="button" data-away="hele">Hele vakten</button>
+      </span>
+      <button class="btn" type="button" data-away="send">Meld borte</button>
+    </div>
+    <p class="muted small">Ingen årsak lagres – bare tidsrommet. Personen tas ut av planen akkurat de timene;
+      resten av planen står som før, og et hull vises over (−1). Tavlen og utskriften viser bare de nye tidene.
+      Dobbeltklikk et navn i planen og velg «Meld borte …» for å gå rett hit.</p>
+    {% endif %}
+  </section>
+  {% endif %}
 </div>

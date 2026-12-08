@@ -199,7 +199,7 @@ class EditorTest(unittest.TestCase):
         self.assertIn("kl. 07–11", counts["ren_sterrad|tidligvakt:0"]["tip"])
 
     def test_the_page_and_the_change_endpoint(self):
-        status, _, text, _ = call("GET", f"/plan/dag/rutenett?date={self.day}")
+        status, _, text, _ = call("GET", f"/plan/dag?date={self.day}")          # the editor is the day view (R29)
         self.assertEqual(status, 200)
         self.assertIn('class="pg pe-grid"', text)
         e = self.someone()
@@ -215,6 +215,42 @@ class EditorTest(unittest.TestCase):
         status, _, text, _ = call("POST", "/plan/dag/rutenett/endre", body=f"date={self.day}&op=angre".encode())
         self.assertTrue(json.loads(text)["ok"])
         self.assertEqual(self.segments(e)[0][4], 0)
+
+
+    # -- absences in the editor (R29/E)
+    def test_an_hour_away_shortens_their_place_and_says_so_plainly(self):
+        shifts = planner.day_shifts(self.conn, self.day)
+        e = next(x for x, sh in sorted(shifts.items()) if (sh["start"], sh["end"]) == ("07:00", "15:00")
+                 and sh["code"] not in ("DK", "DKK") and self.segments(x))
+        name = self.conn.execute("SELECT display_name FROM employees WHERE employee_id = ?", (e,)).fetchone()[0]
+        before = self.everything()
+        message = editor.register_absence(self.conn, self.day, e, "14:00", "15:00")
+        self.assertTrue(message.startswith(f"{name} er borte 14–15 og står i planen 07–14 fra nå av."), message)
+        self.assertNotIn("kortet inn", message)
+        self.assertEqual(self.segments(e)[-1][3], "14:00")
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM absences WHERE employee_id = ?", (e,)).fetchone()[0], 1)
+        editor.undo(self.conn, self.day)                                  # undo takes the absence back too
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM absences WHERE employee_id = ?", (e,)).fetchone()[0], 0)
+
+    def test_a_whole_shift_away_and_removing_the_absence(self):
+        e = self.someone()
+        message = editor.register_absence(self.conn, self.day, e, None, None)
+        self.assertIn("borte hele vakten", message)
+        self.assertEqual(self.segments(e), [])
+        absence = self.conn.execute("SELECT absence_id FROM absences WHERE employee_id = ?", (e,)).fetchone()[0]
+        self.assertIn("er fjernet", editor.remove_absence(self.conn, self.day, absence))
+        with self.assertRaises(editor.EditError):
+            editor.register_absence(self.conn, self.day, e, "23:00", "23:30")   # outside the shift
+
+    def test_absence_through_the_endpoint(self):
+        e = self.someone()
+        body = f"date={self.day}&op=fravaer&ansatt={e}&fra=09:00&til=10:00".encode()
+        result = json.loads(call("POST", "/plan/dag/rutenett/endre", body=body)[2])
+        self.assertTrue(result["ok"], result["message"])
+        self.assertIn("borte 09–10", result["message"])
+        self.assertIn('id="pe-away"', result["html"])
+        self.assertIn("09:00–10:00", result["html"])
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ def _label(conn: sqlite3.Connection, row_type: str, zone_id: str, function_ids: 
     zones = {r[0]: r[1] for r in conn.execute("SELECT zone_id, name FROM zones")}
     names = {r[0]: r[1] for r in conn.execute("SELECT function_id, name FROM functions")}
     if row_type == "zone_total":
-        return f"{zones.get(zone_id, zone_id)} – i alt"
+        return f"{zones.get(zone_id, zone_id)} – totalt"
     return " + ".join(names.get(f, f) for f in function_ids.split(";"))
 
 
@@ -108,13 +108,31 @@ def model(conn: sqlite3.Connection) -> dict:
         functions = list(conn.execute(
             "SELECT * FROM functions WHERE zone_id = ? AND active = 'yes' AND staffing_mode <> 'adhoc' "
             "ORDER BY sort_order", (zone["zone_id"],)))
-        if not functions:
-            continue
         zid = zone["zone_id"]
+        if not functions:
+            parked = list(conn.execute("SELECT * FROM functions WHERE zone_id = ? AND active <> 'yes' "
+                                       "ORDER BY sort_order", (zid,)))
+            if parked:                                  # Utposter: shown, not planned yet (R29/5)
+                sections.append({"zone_id": zid, "name": zone["name"], "inactive": True, "rows": [
+                    {"kind": "info", "label": service.label_in_zone(f["name"], zone["name"]),
+                     "function_ids": f["function_id"],
+                     "text": "Ikke i bruk ennå – utpostene planlegges ikke (de står med tider i planen)."}
+                    for f in parked]})
+            continue
         out = []
-        total = weekday.get(KEY_SEP.join(["zone_total", zid, "", "weekday"]))
-        if total:
-            out.append(dict(total, kind="total", label=f"{zone['name']} – i alt"))
+        # «totalt» for every zone (R29/F11): a minimum. Where the zone's rest is
+        # the department's rest (Arbeidsbord), more than the total is fine.
+        key = KEY_SEP.join(["zone_total", zid, "", "weekday"])
+        total = weekday.get(key)
+        if total is None:
+            total = {"key": key, "row_type": "zone_total", "zone_id": zid, "function_ids": "",
+                     "day_type": "weekday", "label": f"{zone['name']} – totalt", "hours": [0] * 24,
+                     "notes": "", "edited": False, "new": True}
+            weekday[key] = total
+        out.append(dict(total, kind="total", label=f"{zone['name']} – totalt",
+                        note="Minst så mange i sonen" + (" – flere går til Arbeidsbord"
+                                                          if any(f["staffing_mode"] == "rest" for f in functions)
+                                                          else "")))
         shown_groups = set()
         for f in functions:
             fid = f["function_id"]
@@ -137,16 +155,16 @@ def model(conn: sqlite3.Connection) -> dict:
                 out.append({"kind": "info", "label": label, "function_ids": fid,
                             "text": f"Den som har vaktkoden {codes}. Ingen antall – én om dagen."})
                 out.append({"kind": "info", "label": INFO_ANSVAR[0], "text": INFO_ANSVAR[1]})
-            elif f["staffing_mode"] == "remainder":
-                if total:
+            elif f["staffing_mode"] in ("remainder", "rest"):
+                if f["staffing_mode"] == "remainder" or any(total["hours"]):
                     out.append({"kind": "rest", "label": label, "zone_id": zid, "function_ids": fid,
                                 "text": "Resten av sonen – regnes ut"})
                 else:
                     out.append({"kind": "info", "label": label, "function_ids": fid,
-                                "text": "Resten – alle i sonen som ikke trengs på funksjonene over og under."})
+                                "text": "Resten – alle som ikke trengs på funksjonene over og under."})
             elif f["staffing_mode"] == "adhoc_zone":
                 out.append({"kind": "info", "label": label, "function_ids": fid,
-                            "text": "Fordeles ad hoc i sonen – det er antallet for sonen i alt som teller."})
+                            "text": "Fordeles ad hoc i sonen – det er antallet for sonen totalt som teller."})
             else:                                       # a function that has had no numbers yet
                 key = KEY_SEP.join(["function", zid, fid, "weekday"])
                 row = {"key": key, "row_type": "function", "zone_id": zid, "function_ids": fid,

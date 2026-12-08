@@ -710,42 +710,6 @@ def build_day_model(conn: sqlite3.Connection, plan_date: dt.date) -> dict:
     }
 
 
-def build_edit_model(conn: sqlite3.Connection, plan_date: dt.date) -> dict:
-    """Edit form: every assignment with the functions its employee may hold."""
-    eligibility = eligible_functions(conn, plan_date)
-    functions = list(conn.execute(
-        """SELECT f.function_id, f.name, f.zone_id, z.name AS zone_name
-           FROM functions f JOIN zones z ON z.zone_id = f.zone_id
-           WHERE f.active = 'yes' ORDER BY f.sort_order"""))
-
-    rows = day_assignments(conn, plan_date)
-    blocks: dict[tuple[dt.datetime, dt.datetime], list] = defaultdict(list)
-    for row in rows:
-        start, end = _to_datetimes(plan_date, row)
-        allowed = eligibility.get(row["employee_id"], set())
-        options = [
-            {"function_id": fn["function_id"],
-             "label": f"{fn['name']} ({fn['zone_name']})",
-             "eligible": fn["function_id"] in allowed}
-            for fn in functions
-            if fn["function_id"] in allowed or fn["function_id"] == row["function_id"]
-        ]
-        blocks[(start, end)].append({
-            "assignment_id": row["assignment_id"],
-            "display_name": row["display_name"],
-            "function_id": row["function_id"],
-            "locked": bool(row["locked"]),
-            "options": options,
-        })
-
-    model = build_day_model(conn, plan_date)
-    model["edit_blocks"] = [
-        {"start": start, "end": end, "rows": sorted(items, key=lambda r: r["display_name"])}
-        for (start, end), items in sorted(blocks.items())
-    ]
-    return model
-
-
 def employee_options(conn: sqlite3.Connection, plan_date: dt.date) -> list[sqlite3.Row]:
     """Everyone rostered that day — the candidate list for absence reporting."""
     return list(conn.execute(

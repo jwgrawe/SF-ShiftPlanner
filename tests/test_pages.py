@@ -29,9 +29,9 @@ def params(eid):
     day = (MON + dt.timedelta(days=2)).isoformat()
     return {
         "/plan/uke": [f"start={MON}", f"start={MON - dt.timedelta(days=7)}", f"start={MON + dt.timedelta(days=21)}"],
-        "/plan/dag": [f"date={day}", f"date={day}&visning=tidsblokker", f"date={MON}", "date=2030-01-01"],
-        "/plan/dag/rediger": [f"date={day}"],
-        "/plan/dag/rutenett": [f"date={day}", f"date={MON + dt.timedelta(days=5)}", "date=2030-01-01"],
+        "/plan/dag": [f"date={day}", f"date={day}&visning=tidslinje", f"date={day}&visning=blokker", f"date={MON}",
+                      f"date={MON + dt.timedelta(days=5)}", "date=2030-01-01"],
+        "/plan/dag/rutenett": [f"date={day}"],
         "/plan/ansatt": [f"id={eid}", f"id={eid}&fra={MON}"],
         "/plan/utskrift": ["", f"fra={MON}&dager=7", "fra=tull", "fra=2030-01-01&dager=3", f"fra={MON}&ark=a4"],
         "/display": ["", f"date={day}&time=08:00", f"date={day}&time=23:00", "tema=lys"],

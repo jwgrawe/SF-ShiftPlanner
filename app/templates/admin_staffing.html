@@ -120,8 +120,8 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
       <tr class="bm-hours">{% for h in hours %}<th class="{{ edges.get(loop.index0, '') }}">{{ "%02d"|format(h) }}</th>{% endfor %}</tr>
     </thead>
     {% for sec in sections %}
-    <tbody class="bm-zone {{ sec.zone_id }}">
-      <tr class="bm-zonehead"><th colspan="{{ hours|length + 1 }}">{{ sec.name }}</th></tr>
+    <tbody class="bm-zone {{ sec.zone_id }}{% if sec.inactive %} bm-inactive{% endif %}">
+      <tr class="bm-zonehead"><th colspan="{{ hours|length + 1 }}">{{ sec.name }}{% if sec.inactive %} <span class="bm-parked">ikke i bruk ennå</span>{% endif %}</th></tr>
       {% for r in sec.rows %}
         {% if r.kind == "info" %}
           <tr class="bm-info"><th>{{ r.label }}</th><td colspan="{{ hours|length }}">{{ r.text }}</td></tr>
@@ -142,8 +142,9 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
     </tbody>
     {% endfor %}
   </table></div>
-  <p class="muted small">«I alt» for en sone er alle i sonen, også dem på sonens egne funksjoner; resten går til sonens
-    produksjon (regnes ut). Rød celle: funksjonene i sonen trenger flere enn sonen har.
+  <p class="muted small">«Totalt» for en sone er minst så mange i sonen, også dem på sonens egne funksjoner; resten går
+    til sonens produksjon (regnes ut). I ren sone er det et minimum – flere går til Arbeidsbord. Rød celle: funksjonene
+    i sonen trenger flere enn sonen har.
     {% if night_unused %}Om natten plasseres bare ansvarsvakten (se Vaktgrupper), så tallene for natten brukes ikke nå.{% endif %}
     Helg og helligdag: bare ansvarsvakten.</p>
 </form>
@@ -179,12 +180,12 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
       total.querySelectorAll(".bm-cell").forEach(function (cell) {
         var h = cell.dataset.hour, sum = 0;
         fns.forEach(function (row) { sum += +row.querySelector('.bm-cell[data-hour="' + h + '"]').dataset.value; });
-        var bad = sum > +cell.dataset.value;
+        var bad = +cell.dataset.value > 0 && sum > +cell.dataset.value;   // an empty total: no minimum
         cell.classList.toggle("over", bad);
         cell.title = bad ? "Funksjonene i sonen trenger " + sum + " – flere enn sonen har" : "";
       });
     });
-    // What is left for the zone's production: «i alt» minus the zone's functions.
+    // What is left for the zone's production: «totalt» minus the zone's functions.
     grid.querySelectorAll("tr.bm-rest").forEach(function (rest) {
       var zone = rest.dataset.zone, total = grid.querySelector('tr.bm-total[data-zone="' + zone + '"]');
       var fns = grid.querySelectorAll('tr.bm-fn[data-zone="' + zone + '"]');

@@ -33,6 +33,8 @@ def _snapshot(conn: sqlite3.Connection, date: dt.date) -> str:
             "FROM assignments WHERE plan_date = ? ORDER BY assignment_id", (d,))],
         "ansvar": [dict(r) for r in conn.execute(
             "SELECT employee_id, start, end, locked, source FROM ansvar_assignments WHERE plan_date = ?", (d,))],
+        "absences": [dict(r) for r in conn.execute(
+            "SELECT absence_id, employee_id, date, start, end, type, note FROM absences WHERE date = ?", (d,))],
     })
 
 
@@ -68,6 +70,12 @@ def undo(conn: sqlite3.Connection, date: dt.date) -> str:
         conn.executemany(
             "INSERT INTO ansvar_assignments (plan_date, employee_id, start, end, locked, source) VALUES (?, ?, ?, ?, ?, ?)",
             [(d, h["employee_id"], h["start"], h["end"], h["locked"], h["source"]) for h in before["ansvar"]])
+        if "absences" in before:                     # (snapshots from before R29 had none)
+            conn.execute("DELETE FROM absences WHERE date = ?", (d,))
+            conn.executemany(
+                "INSERT INTO absences (absence_id, employee_id, date, start, end, type, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(a["absence_id"], a["employee_id"], a["date"], a["start"], a["end"], a["type"], a["note"])
+                 for a in before["absences"]])
         conn.execute("DELETE FROM plan_edits WHERE edit_id = ?", (row["edit_id"],))
     return row["label"]
 
@@ -280,6 +288,110 @@ def repropose(conn: sqlite3.Connection, date: dt.date) -> str:
         _remember(conn, date, "Nytt forslag")
     planner.suggest_day(conn, date)
     return "Nytt forslag laget – låste plasseringer er beholdt."
+
+
+# ------------------------------------------------------------------ absences (R29/E)
+def _shortages(conn: sqlite3.Connection, date: dt.date) -> dict:
+    """{label: set of hours} short against Grunnbemanning – the evaluator's measure."""
+    from app import evaluate, problem as problem_mod
+    day = problem_mod.build(conn, date)
+    if not day.halves:
+        return {}
+    ev = evaluate.evaluate(day, evaluate.placement_from_rows(day, service.day_assignments(conn, date)))
+    zones = {r[0]: r[1] for r in conn.execute("SELECT zone_id, name FROM zones")}
+    out: dict[str, set] = {}
+    for (posts, t), missing in ev.short.items():
+        if missing >= 0.5:
+            out.setdefault(" / ".join(sorted(day.names.get(f, f) for f in posts)), set()).add(t.hour)
+    for (zone, t), missing in ev.zone_short.items():
+        if missing >= 0.5:
+            out.setdefault(zones.get(zone, zone), set()).add(t.hour)
+    return out
+
+
+def _spans_text(spans: list[tuple[dt.datetime, dt.datetime]]) -> str:
+    merged = []
+    for a, b in sorted(spans):
+        if merged and merged[-1][1] == a:
+            merged[-1] = (merged[-1][0], b)
+        else:
+            merged.append((a, b))
+    return " og ".join(f"{plangrid.short(a)}–{plangrid.short(b)}" for a, b in merged)
+
+
+def register_absence(conn: sqlite3.Connection, date: dt.date, employee_id: str,
+                     start: str | None, end: str | None) -> str:
+    """Someone is away – the whole shift or part of it. Their placements are
+    shortened (or removed); the rest of the plan stands; any gap it leaves is
+    named, not filled (R29/E9). Undoable like every other change."""
+    from app import absences as absences_mod
+    name = _name(conn, employee_id)
+    shift = planner.day_shifts(conn, date).get(employee_id)
+    if shift is None:
+        raise EditError(f"{name} er ikke på jobb denne dagen (eller er allerede meldt borte hele dagen).")
+    s_start = dt.datetime.combine(date, domain.parse_time(shift["start"]))
+    s_end = dt.datetime.combine(date, domain.parse_time(shift["end"]))
+    if s_end <= s_start:
+        s_end += dt.timedelta(days=1)
+    whole = not start or not end
+    if not whole:
+        try:
+            a = dt.datetime.combine(date, domain.parse_time(start))
+            b = dt.datetime.combine(date, domain.parse_time(end))
+        except ValueError:
+            raise EditError("Skriv tidene som tt:mm, f.eks. 14:00.") from None
+        if a < s_start - dt.timedelta(hours=12):
+            a += dt.timedelta(days=1)
+        if b <= a:
+            b += dt.timedelta(days=1)
+        if b <= s_start or a >= s_end:
+            raise EditError(f"{name} er på jobb {plangrid.short(s_start)}–{plangrid.short(s_end)} – "
+                            "tidsrommet er utenfor vakten.")
+        a, b = max(a, s_start), min(b, s_end)
+        whole = a <= s_start and b >= s_end
+    before = _shortages(conn, date)
+    _remember(conn, date, f"{name} borte" + ("" if whole else f" {plangrid.short(a)}–{plangrid.short(b)}"))
+    if whole:
+        absences_mod.register(conn, employee_id, date, "Fravær")
+    else:
+        absences_mod.register(conn, employee_id, date, "Fravær", a.strftime("%H:%M"), b.strftime("%H:%M"))
+    with conn:
+        planner.plan_ansvar(conn, date)              # the ansvarsvakt moves on if it was them
+    after = _shortages(conn, date)
+    spans = [service._to_datetimes(date, r) for r in conn.execute(
+        "SELECT start, end FROM assignments WHERE plan_date = ? AND employee_id = ?", (date.isoformat(), employee_id))]
+    if whole:
+        message = f"{name} er borte hele vakten og er tatt ut av planen."
+    elif spans:
+        message = (f"{name} er borte {plangrid.short(a)}–{plangrid.short(b)} og står i planen "
+                   f"{_spans_text(spans)} fra nå av. Ellers er planen som før.")
+    else:
+        message = f"{name} er borte {plangrid.short(a)}–{plangrid.short(b)}."
+    gaps = []
+    for label, hours in sorted(after.items()):
+        new = hours - before.get(label, set())
+        if new:
+            gaps.append(f"{label} mangler 1 kl. {checks_hours(new)}")
+    if gaps:
+        message += " " + "; ".join(gaps) + "."
+    return message
+
+
+def remove_absence(conn: sqlite3.Connection, date: dt.date, absence_id: int) -> str:
+    row = conn.execute("SELECT * FROM absences WHERE absence_id = ? AND date = ?", (absence_id, date.isoformat())).fetchone()
+    if row is None:
+        raise EditError("Fant ikke fraværet – last siden på nytt.")
+    name = _name(conn, row["employee_id"])
+    with conn:
+        _remember(conn, date, f"Fravær fjernet: {name}")
+        conn.execute("DELETE FROM absences WHERE absence_id = ?", (absence_id,))
+    return (f"Fraværet til {name} er fjernet. Planen er ikke endret – dra {name} inn der det trengs, "
+            "eller angre om det var feil.")
+
+
+def checks_hours(hours: set) -> str:
+    from app import checks
+    return checks._hour_ranges(sorted(hours, key=lambda h: (h - 7) % 24))
 
 
 # ------------------------------------------------------------------ what the editor shows besides the grid

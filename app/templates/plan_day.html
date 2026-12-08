@@ -15,17 +15,13 @@
   <a href="/plan/dag?date={{ next_date }}">neste dag &rarr;</a>
 </p>
 <p class="viewtoggle small">Visning:
-  {% if visning == "blokker" %}
-    <a href="/plan/dag?date={{ plan_date }}">Per sone (tidslinje)</a> · <strong>Tidsblokker</strong>
-  {% else %}
-    <strong>Per sone (tidslinje)</strong> · <a href="/plan/dag?date={{ plan_date }}&visning=blokker">Tidsblokker</a>
-  {% endif %}
+  {% if visning %}<a href="/plan/dag?date={{ plan_date }}">Plan (rediger)</a>{% else %}<strong>Plan (rediger)</strong>{% endif %} ·
+  {% if visning == "tidslinje" %}<strong>Tidslinje</strong>{% else %}<a href="/plan/dag?date={{ plan_date }}&visning=tidslinje">Tidslinje</a>{% endif %} ·
+  {% if visning == "blokker" %}<strong>Tidsblokker</strong>{% else %}<a href="/plan/dag?date={{ plan_date }}&visning=blokker">Tidsblokker</a>{% endif %}
 </p>
 
 <div class="actions">
   {% if has_plan %}
-    <a class="btn" href="/plan/dag/rutenett?date={{ plan_date }}">Rediger planen</a>
-    <a class="btn secondary" href="/plan/dag/rediger?date={{ plan_date }}" title="Den gamle redigeringen: én nedtrekksliste per plassering">Rediger som liste</a>
     <a class="btn secondary" target="_blank" rel="noopener" href="/display?date={{ plan_date }}&time=10:00">Forhåndsvis tavle</a>
     <a class="btn secondary" href="/plan/utskrift?fra={{ plan_date }}&skriv=1">Skriv ut</a>
     {% if status == "draft" %}
@@ -40,7 +36,7 @@
       </form>
     {% endif %}
   {% endif %}
-  {% if roster_count %}
+  {% if roster_count and (visning or not has_plan) %}
     <form method="post" action="/plan/generer">
       <input type="hidden" name="start" value="{{ plan_date }}"><input type="hidden" name="days" value="1">
       <input type="hidden" name="back" value="/plan/dag?date={{ plan_date }}">
@@ -78,6 +74,14 @@
   </div>
 </form>
 
+{% if not visning %}
+  <p class="muted small pe-help"><strong>Dra</strong> et navn til en annen rad for å flytte personen (den halvdelen av vakten –
+    du får tilbud om å ta hele vakten etterpå). <strong>Dobbeltklikk</strong> et navn for å bytte plass med en annen hele dagen,
+    gjøre personen til ansvarsvakt, melde personen borte eller låse plasseringen. Hold musen over et navn for å se personen i
+    hele planen. Alt lagres med en gang og kan angres.</p>
+  <div id="pe-wrap">{% include "_plan_editor.html" %}</div>
+  {% include "_plan_editor_script.html" %}
+{% else %}
 {% if checks %}
   <h2>Trenger oppmerksomhet</h2>
   <ul class="warn-list">
@@ -186,7 +190,7 @@
   </table></div>
   <p class="muted small">Fravær tar timene ut av planen: hele dagen fjerner plasseringene, et tidsrom (f.eks. 14–15)
   korter dem bare inn – resten av planen står. Tavlen og utskriften viser bare de nye tidene.
-  Hullet som oppstår, ser du i «Rediger planen».</p>
+  Hullet som oppstår, ser du i visningen «Plan (rediger)».</p>
 {% else %}
   <p class="muted">Ingen fravær registrert for denne dagen.</p>
 {% endif %}
@@ -210,6 +214,8 @@
     </div>
   </form>
 {% endif %}
+
+{% endif %}{# timeline / blocks #}
 
 <h2>Vaktliste denne dagen</h2>
 <div class="tablewrap"><table>

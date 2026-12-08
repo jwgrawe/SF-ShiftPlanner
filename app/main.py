@@ -364,6 +364,8 @@ def plan_print(request: Request, fra: str | None = None, dager: int = 1, skriv: 
 @app.get("/plan/dag", response_class=HTMLResponse)
 def plan_day(request: Request, date: str, visning: str | None = None,
              feil: str | None = None):
+    """A day's plan. By default the editor (the day as the printed grid, D135),
+    with absences below it (R29); «Tidslinje» and «Tidsblokker» as before."""
     plan_date = dt.date.fromisoformat(date)
     conn = get_conn()
     try:
@@ -373,6 +375,9 @@ def plan_day(request: Request, date: str, visning: str | None = None,
         model["employee_options"] = service.employee_options(conn, plan_date)
         model["ansvar"] = ansvar.stored(conn, plan_date)
         model["crew"] = service.unplaced_crew(conn, plan_date)
+        if visning not in ("tidslinje", "blokker"):
+            visning = None
+            model.update(_grid_model(conn, plan_date))
     finally:
         conn.close()
     model["prev_date"] = (plan_date - dt.timedelta(days=1)).isoformat()
@@ -384,41 +389,30 @@ def plan_day(request: Request, date: str, visning: str | None = None,
     return TEMPLATES.TemplateResponse(request, "plan_day.html", model)
 
 
-@app.get("/plan/dag/rediger", response_class=HTMLResponse)
-def plan_edit(request: Request, date: str):
-    plan_date = dt.date.fromisoformat(date)
-    conn = get_conn()
-    try:
-        model = service.build_edit_model(conn, plan_date)
-    finally:
-        conn.close()
-    return TEMPLATES.TemplateResponse(request, "plan_edit.html", model)
-
-
 def _grid_model(conn, plan_date: dt.date) -> dict:
     """The plan editor (D135): the day grid plus what only managers see."""
     grid = plangrid.build(conn, plan_date)
     status = service.day_status(conn, plan_date)
+    shifts = planner.day_shifts(conn, plan_date)
+    names = {r[0]: r[1] for r in conn.execute("SELECT employee_id, display_name FROM employees")}
     return {
         "g": grid, "x": editor.editor_extras(conn, plan_date, grid),
         "plan_date": plan_date, "weekday": service.WEEKDAYS_NB[plan_date.weekday()],
         "status": status["status"], "checks": checks.day_checks(conn, plan_date),
         "undo": editor.last_edit(conn, plan_date),
         "has_roster": bool(planner.day_roster(conn, plan_date)),
-        "prev_date": plan_date - dt.timedelta(days=1), "next_date": plan_date + dt.timedelta(days=1),
         "is_today": plan_date == domain.operational_day(local_now()),
+        # who can be reported away, with their hours (R29/E8)
+        "away_people": sorted(({"employee_id": e, "name": names.get(e, e), "start": s["start"], "end": s["end"]}
+                               for e, s in shifts.items()), key=lambda p: p["name"].lower()),
+        "away": absences_mod.day_absences(conn, plan_date),
     }
 
 
-@app.get("/plan/dag/rutenett", response_class=HTMLResponse)
-def plan_grid(request: Request, date: str):
-    plan_date = dt.date.fromisoformat(date)
-    conn = get_conn()
-    try:
-        model = _grid_model(conn, plan_date)
-    finally:
-        conn.close()
-    return TEMPLATES.TemplateResponse(request, "plan_grid.html", model)
+@app.get("/plan/dag/rutenett")
+def plan_grid(date: str):
+    """The editor is the day view now (R29)."""
+    return RedirectResponse(f"/plan/dag?date={dt.date.fromisoformat(date)}", status_code=303)
 
 
 @app.post("/plan/dag/rutenett/endre")
@@ -445,6 +439,11 @@ async def plan_grid_change(request: Request):
                 message = editor.set_lock(conn, plan_date, who, op == "laas")
             elif op == "forslag":
                 message = editor.repropose(conn, plan_date)
+            elif op == "fravaer":
+                message = editor.register_absence(conn, plan_date, who, str(form.get("fra", "")).strip() or None,
+                                                  str(form.get("til", "")).strip() or None)
+            elif op == "fravaer-fjern":
+                message = editor.remove_absence(conn, plan_date, int(str(form.get("fravaer", "0")) or 0))
             elif op == "angre":
                 message = f"Angret: {editor.undo(conn, plan_date).rstrip('.')}."
             else:
@@ -545,54 +544,6 @@ async def plan_delete(request: Request):
     return RedirectResponse(f"/plan/dag?date={plan_date}", status_code=303)
 
 
-@app.post("/plan/dag/lagre")
-async def plan_save(request: Request):
-    form = await request.form()
-    plan_date = dt.date.fromisoformat(str(form["date"]))
-    conn = get_conn()
-    try:
-        current = {
-            row["assignment_id"]: row
-            for row in conn.execute(
-                "SELECT * FROM assignments WHERE plan_date = ?", (plan_date.isoformat(),)
-            )
-        }
-        changed = False
-        with conn:
-            for key, value in form.items():
-                if not key.startswith("a"):
-                    continue
-                try:
-                    assignment_id = int(key[1:])
-                except ValueError:
-                    continue
-                row = current.get(assignment_id)
-                if row is None:
-                    continue
-                new_function = str(value)
-                if new_function == "__remove__":
-                    conn.execute(
-                        "DELETE FROM assignments WHERE assignment_id = ?", (assignment_id,)
-                    )
-                    changed = True
-                elif new_function != row["function_id"]:
-                    conn.execute(
-                        """UPDATE assignments SET function_id = ?, locked = 1,
-                           source = 'manuell' WHERE assignment_id = ?""",
-                        (new_function, assignment_id),
-                    )
-                    changed = True
-            if changed:
-                conn.execute(
-                    "UPDATE plan_days SET manually_edited = 1 WHERE plan_date = ?",
-                    (plan_date.isoformat(),),
-                )
-                applog.log(conn, "plan", f"Plan {plan_date:%d.%m.%Y} endret manuelt.")
-    finally:
-        conn.close()
-    return RedirectResponse(f"/plan/dag?date={plan_date}", status_code=303)
-
-
 @app.post("/plan/dag/info")
 async def plan_day_info(request: Request):
     form = await request.form()
@@ -655,15 +606,11 @@ async def absence_add(request: Request):
     plan_date = dt.date.fromisoformat(str(form["date"]))
     conn = get_conn()
     try:
-        absences_mod.register(
-            conn,
-            employee_id=str(form["employee_id"]),
-            date=plan_date,
-            absence_type="Fravær",  # no reasons are kept (D76)
-            start=str(form.get("start", "")) or None,
-            end=str(form.get("end", "")) or None,
-            note=str(form.get("note", "")),
-        )
+        try:                       # the same path as the editor's (R29): trims, moves the ansvarsvakt on, undoable
+            editor.register_absence(conn, plan_date, str(form["employee_id"]),
+                                    str(form.get("start", "")) or None, str(form.get("end", "")) or None)
+        except editor.EditError:
+            pass
         who = conn.execute("SELECT display_name FROM employees WHERE employee_id = ?",
                            (str(form["employee_id"]),)).fetchone()
         applog.write(conn, "fravaer", f"Fravær registrert: {who[0] if who else form['employee_id']} "
