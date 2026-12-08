@@ -60,7 +60,7 @@ class StaffingTest(unittest.TestCase):
         self.assertEqual(listed[("ren", "Ansvarsvakt")], "info")
         self.assertEqual(listed[("ren", "Arbeidsbord/brikkelegging")], "info")    # ren has no «i alt»: the rest
         self.assertEqual(listed[("steril", "Gang/vognvaskere")], "info")              # steril: ad hoc in the zone
-        self.assertEqual(listed[("ren", "Sterrad + Poliklinikker/løspakk")], "fn")
+        self.assertEqual(listed[("ren", "Sterrad + poliklinikker/løspakk")], "fn")    # one function (R29)
         self.assertEqual(listed[("steril", "Steril sone – i alt")], "total")
         self.assertEqual(listed[("steril", "Produksjon")], "info")
 

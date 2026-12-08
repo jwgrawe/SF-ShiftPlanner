@@ -36,8 +36,12 @@ MAIN_SHEET = "Kompetanse"
 EXTRA_COLUMNS = {"stilling", "stillingsbetegnelse", "merknad", "kommentar", "navn", "navn på ansatt"}
 # PersonID identifies the person whatever the name looks like (R9).
 PID_LABELS = {"personid", "person id", "ansattnr", "ansattnr.", "ansattnummer"}
-# Columns from older files: one column that sets several (Q20, before R9).
-LEGACY_COLUMNS = {"sterrad + poliklinikker/løspakk": ("Sterrad", "Poliklinikker/løspakk")}
+# Columns from older files that set another column (R29: between R9 and R28
+# Sterrad and Poliklinikker/løspakk had a column each; now they are one again).
+# Several old columns into one: the best mark wins (Ja over Ukjent over Nei).
+LEGACY_COLUMNS = {"sterrad": ("Sterrad + poliklinikker/løspakk",),
+                  "poliklinikker/løspakk": ("Sterrad + poliklinikker/løspakk",)}
+_MARK_RANK = {"qualified": 2, "uncertain": 1, "": 0}
 WORDS = {"qualified": "Ja", "uncertain": "Ukjent", "": "Nei"}
 ZONE_FILLS = {"uren": "B25F4D", "ren": "4877AB", "steril": "54876A", "utpost": "9C7A3D"}
 
@@ -60,9 +64,8 @@ def parse_mark(value) -> tuple[str | None, bool]:
 
 # ---------------------------------------------------------------- columns
 def columns(conn: sqlite3.Connection) -> list[dict]:
-    """The matrix columns, as in the workbook: one per source column (a
-    combined column such as «Sterrad + poliklinikker/løspakk» sets both of
-    its competencies), grouped by zone."""
+    """The matrix columns, as in the workbook: one per source column,
+    grouped by zone."""
     zone_of: dict[str, tuple[str, str, int]] = {}
     for row in conn.execute(
             """SELECT fc.competency_id, z.zone_id, z.name, z.sort_order FROM function_competencies fc
@@ -315,14 +318,15 @@ def _grid(rows: list[list[str]], cols: list[dict], strict: bool) -> dict | None:
                              "(bruk Ja, Ukjent eller tomt).")
                 continue
             for key in keys:
-                values[key] = status
+                if key not in values or _MARK_RANK.get(status, 0) > _MARK_RANK.get(values[key], 0):
+                    values[key] = status
         result[name] = values
     if duplicates and strict:
         raise Rejected([f"Samme navn står flere ganger: {', '.join(sorted(set(duplicates)))}."])
     present = sorted({k for keys in targets.values() for k in keys})
-    if any(lowered[i] in legacy for i in targets):
-        notes.append("Filen har den gamle samlekolonnen «Sterrad + poliklinikker/løspakk» – "
-                     "verdien brukes for både Sterrad og Poliklinikker/løspakk.")
+    if any(lowered[i] in legacy and targets[i] for i in targets):
+        notes.append("Filen har de gamle kolonnene «Sterrad» / «Poliklinikker/løspakk» – de er én kompetanse "
+                     "igjen («Sterrad + poliklinikker/løspakk»), og Ja i én av dem gir Ja.")
     return {"rows": result, "pids": pids, "notes": notes, "present": present}
 
 

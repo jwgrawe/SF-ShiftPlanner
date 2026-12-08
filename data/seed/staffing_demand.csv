@@ -4,7 +4,7 @@ function;uren;uren_daglige_rutiner;normal;weekday;0;0;0;0;0;0;0;1;1;1;1;0;0;0;0;
 function;uren;uren_manuell_rengjoring;normal;weekday;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;1;1;1;1;1;1;1;0;0;Navngis bare på aftenvakt – fordeles etter behov på dagvakt og mellomvakt (function_modes)
 function;uren;uren_gangen;normal;weekday;0;0;0;0;0;0;0;0;0;0;0;0;0;0;1;1;1;1;1;1;1;1;0;0;Navngis bare på aftenvakt – fordeles etter behov på dagvakt og mellomvakt (function_modes)
 function;ren;ren_kontrollsone;normal;weekday;0;0;0;0;0;0;0;1;1;1;1;2;2;2;2;2;2;2;2;2;2;2;0;0;R26/Q7: 1 til kl. 11, deretter 2 (som i den gamle planen). Natt: kun ansvarsvakt
-function_group;ren;"ren_sterrad;ren_poliklinikker_lospakk";normal;weekday;0;0;0;0;0;0;0;2;2;2;2;1;1;1;1;1;1;1;2;2;1;1;0;0;Samlet behov for Sterrad + Poliklinikker/løspakk – fordeling mellom de to er uavklart (Q20)
+function;ren;ren_sterrad;normal;weekday;0;0;0;0;0;0;0;2;2;2;2;1;1;1;1;1;1;1;2;2;1;1;0;0;Samlet behov for Sterrad + Poliklinikker/løspakk – fordeling mellom de to er uavklart (Q20)
 zone_total;steril;;normal;weekday;0;0;0;0;0;0;0;1;1;1;1;2;2;2;2;2;2;2;2;2;2;2;0;0;R26/Q8: 1 til kl. 11, deretter 2 ut aftenvakten (som i den gamle planen). Natt: kun ansvarsvakt
 zone_total;utpost;;rullering_fra_sf;weekday;0;0;0;0;0;0;0;0;0;0;1;1;0;0;0;0;0;0;0;0;0;0;0;0;UTENFOR OMFANG inntil videre (D39). Tallene i kilden var uansett uavklarte – bemanning av utposter er ikke ferdig besluttet i avdelingen
 function;utpost;utpost_gastrolab;fast;weekday;0;0;0;0;0;0;0;0;0;1;2;2;3;3;3;3;3;2;1;1;0;0;0;0;UTENFOR OMFANG inntil videre (D39). Beholdes som referanse til reaktivering

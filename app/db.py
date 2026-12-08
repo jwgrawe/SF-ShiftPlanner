@@ -336,6 +336,91 @@ def init_schema(conn: sqlite3.Connection) -> None:
             conn.execute("DELETE FROM learned_shift_codes")
     if conn.in_transaction:
         conn.commit()
+    migrate(conn)
+
+
+# ------------------------------------------------------------ migrations (R29)
+# Numbered, run once each, in order; PRAGMA user_version says how far a
+# database has come. A step changes *runtime* data so it fits the seed of the
+# same version (master tables are reloaded from data/seed on every start).
+# Each step must be safe on an empty database and must never be edited once
+# released – add a new step instead.
+
+_STATUS_RANK = {"qualified": 3, "uncertain": 2}
+
+
+def _merge_competency(conn: sqlite3.Connection, table: str, key: str, old: str, new: str) -> None:
+    """Fold competency `old` into `new` per `key` (employee/name): the best
+    status wins (qualified > uncertain > the rest)."""
+    rows = conn.execute(f"SELECT {key}, status FROM {table} WHERE competency_id = ?", (old,)).fetchall()
+    for who, status in rows:
+        have = conn.execute(f"SELECT status FROM {table} WHERE {key} = ? AND competency_id = ?", (who, new)).fetchone()
+        if have is None:
+            conn.execute(f"UPDATE {table} SET competency_id = ? WHERE {key} = ? AND competency_id = ?", (new, who, old))
+        else:
+            if _STATUS_RANK.get(status, 0) > _STATUS_RANK.get(have[0], 0):
+                conn.execute(f"UPDATE {table} SET status = ? WHERE {key} = ? AND competency_id = ?", (status, who, new))
+            conn.execute(f"DELETE FROM {table} WHERE {key} = ? AND competency_id = ?", (who, old))
+
+
+def _m1_sterrad_poliklinikker(conn: sqlite3.Connection) -> None:
+    """R29: Sterrad and Poliklinikker/løspakk are one function and one
+    competency again (as before D43). Everything that pointed at Poliklinikker
+    now points at Sterrad (renamed «Sterrad + poliklinikker/løspakk»)."""
+    old_f, new_f, old_c, new_c = "ren_poliklinikker_lospakk", "ren_sterrad", "poliklinikker_lospakk", "sterrad"
+    conn.execute("UPDATE assignments SET function_id = ? WHERE function_id = ?", (new_f, old_f))
+    conn.execute("UPDATE employee_restrictions SET function_id = ? WHERE function_id = ?", (new_f, old_f))
+    for table, other in (("employee_preferences", "employee_id"), ("position_exclusions", "title"),
+                         ("function_modes", "category")):
+        rows = conn.execute(f"SELECT * FROM {table} WHERE function_id = ?", (old_f,)).fetchall()
+        for row in rows:
+            exists = conn.execute(f"SELECT 1 FROM {table} WHERE function_id = ? AND {other} = ?",
+                                  (new_f, row[other])).fetchone()
+            if not exists:
+                conn.execute(f"UPDATE {table} SET function_id = ? WHERE function_id = ? AND {other} = ?",
+                             (new_f, old_f, row[other]))
+        conn.execute(f"DELETE FROM {table} WHERE function_id = ?", (old_f,))
+    # Grunnbemanning: the shared row becomes the function's own row (numbers kept, edited or not).
+    for ids in (f"{new_f};{old_f}", f"{old_f};{new_f}"):
+        if conn.execute("SELECT 1 FROM staffing_demand WHERE function_ids = ?", (ids,)).fetchone():
+            conn.execute("DELETE FROM staffing_demand WHERE function_ids IN (?, ?) AND row_type = 'function'",
+                         (new_f, old_f))
+            conn.execute("UPDATE staffing_demand SET row_type = 'function', function_ids = ? WHERE function_ids = ?",
+                         (new_f, ids))
+    conn.execute("DELETE FROM staffing_demand WHERE function_ids = ?", (old_f,))
+    conn.execute("UPDATE rotation_swaps SET side_a = replace(side_a, ?, ?), side_b = replace(side_b, ?, ?)",
+                 (old_f, new_f, old_f, new_f))
+    _merge_competency(conn, "employee_competencies", "employee_id", old_c, new_c)
+    _merge_competency(conn, "competency_rows", "full_name", old_c, new_c)
+    for status, in conn.execute("SELECT status FROM standard_competencies WHERE competency_id = ?", (old_c,)).fetchall():
+        have = conn.execute("SELECT status FROM standard_competencies WHERE competency_id = ?", (new_c,)).fetchone()
+        if have is None or _STATUS_RANK.get(status, 0) > _STATUS_RANK.get(have[0], 0):
+            conn.execute("INSERT OR REPLACE INTO standard_competencies (competency_id, status) VALUES (?, ?)",
+                         (new_c, status))
+    conn.execute("DELETE FROM standard_competencies WHERE competency_id = ?", (old_c,))
+
+
+MIGRATIONS = [_m1_sterrad_poliklinikker]
+
+
+def migrate(conn: sqlite3.Connection) -> list[str]:
+    """Run the steps this database hasn't had yet. Foreign keys are off while
+    they run: a step may point rows at a function the seed reload adds next."""
+    done = conn.execute("PRAGMA user_version").fetchone()[0]
+    ran = []
+    if done >= len(MIGRATIONS):
+        return ran
+    fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    conn.execute("PRAGMA foreign_keys = OFF")
+    try:
+        for number, step in enumerate(MIGRATIONS[done:], start=done + 1):
+            with conn:
+                step(conn)
+                conn.execute(f"PRAGMA user_version = {number}")
+            ran.append(step.__name__)
+    finally:
+        conn.execute(f"PRAGMA foreign_keys = {'ON' if fk else 'OFF'}")
+    return ran
 
 
 def _minutes(value: str) -> int:

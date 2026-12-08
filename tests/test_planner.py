@@ -13,7 +13,7 @@ from app import checks, db, importer, planner  # noqa: E402
 
 HEAVY = {"uren_produksjon", "steril_produksjon", "ren_kontrollsone"}
 DAY = dt.date(2026, 11, 17)           # a Tuesday: rotation at 11:00 for D shifts
-ALL = ["produksjon_uren", "arbeidsbord", "kontrollsone", "sterrad", "poliklinikker_lospakk",
+ALL = ["produksjon_uren", "arbeidsbord", "kontrollsone", "sterrad",
        "produksjon_steril", "ansvarsvakt", "driftskoordinator"]
 
 

@@ -6,8 +6,7 @@ uren_gangen;uren;Gangen;Gangen;demand;yes;4;6;;;
 ren_dk_ansvarsvakt;ren;Driftskoordinator;Driftskoordinator;demand;yes;5;;"DK;;DKK";"Bare den med DK/DKK-vaktkode (R26). Ansvarsvakten er ikke lenger en funksjon, men en markering på den som har ansvaret (D131) – på dagtid er det driftskoordinatoren. Id-en beholdes for gamle planer"
 ren_kontrollsone;ren;Kontrollsone;Kontrollsone;demand;yes;6;2;;yes;
 ren_arbeidsbord;ren;Arbeidsbord/brikkelegging;Brikkelegging;remainder;yes;7;;;;Default-funksjon for hele avdelingen – absorberer alle som ikke trengs andre steder, også om natten (D13/D14). 10 arbeidsbord, 8 generiske bordtyper – se worktable_types.csv (D18)
-ren_sterrad;ren;Sterrad;Sterrad;demand;yes;8;3;;;Delt fra «Sterrad + poliklinikker/løspakk» (D43). Behovstall foreligger kun samlet – se Q20
-ren_poliklinikker_lospakk;ren;Poliklinikker/løspakk;Poliklinikker;demand;yes;9;;;;Delt fra «Sterrad + poliklinikker/løspakk» (D43). Behovstall foreligger kun samlet – se Q20
+ren_sterrad;ren;Sterrad + poliklinikker/løspakk;Sterrad/poliklinikker;demand;yes;8;3;;;Én funksjon igjen fra R29 (slått sammen med Poliklinikker/løspakk, som før D43)
 steril_produksjon;steril;Produksjon, steril sone;Produksjon steril;adhoc_zone;yes;10;;;;"Bemannes via sonetotalen for steril sone; fordeles ad hoc innad i sonen"
 steril_gang_vognvask;steril;Gang/vognvaskere;Gang/vognvask;adhoc_zone;yes;11;;;;"Bemannes via sonetotalen; fordeles ad hoc. Heter «Gang/vognvaskemaskiner» i kompetansefilen"
 utpost_kir_pol;utpost;Kir. Pol.;Kir. Pol.;demand;no;12;;;;"Utposter er utenfor planleggingsomfanget inntil videre (D39); modellen beholdes klar for reaktivering"

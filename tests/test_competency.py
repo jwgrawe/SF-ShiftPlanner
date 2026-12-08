@@ -110,8 +110,8 @@ class MatrixTest(RealModeBase):
         self.assertFalse(rows["Hansen Kari"]["temp"])
         self.assertEqual(rows["Hansen Kari"]["title"], "Sterilforsyningstekniker")
         split = {c["key"]: c["ids"] for c in m["columns"]}
-        self.assertEqual(split["Sterrad"], ["sterrad"])                       # own columns (Q20, R9)
-        self.assertEqual(split["Poliklinikker/løspakk"], ["poliklinikker_lospakk"])
+        self.assertEqual(split["Sterrad + poliklinikker/løspakk"], ["sterrad"])   # one column again (R29)
+        self.assertNotIn("Poliklinikker/løspakk", split)
         self.assertEqual(rows["Hansen Kari"]["person_id"], "1001")
 
     def test_edits_save_and_stale_edits_are_refused(self):
@@ -128,23 +128,24 @@ class MatrixTest(RealModeBase):
         log = [r[0] for r in self.conn.execute("SELECT text FROM import_log WHERE area = 'kompetanse'")]
         self.assertTrue(any("Kontrollsone Nei → Ja" in line for line in log))
 
-    def test_old_combined_column_in_a_file_sets_both_competencies(self):
+    def test_the_combined_column_is_the_competency(self):
         with self.conn:
-            import_id = competency.stage(self.conn, "gammel.xlsx", workbook([["Hansen Kari", "", "", "", "Ja"]]))
-        model = competency.review(self.conn, import_id)
-        self.assertTrue(any("samlekolonnen" in n for n in model["notes"]))
+            import_id = competency.stage(self.conn, "ny.xlsx", workbook([["Hansen Kari", "", "", "", "Ja"]]))
         competency.apply_import(self.conn, import_id, overwrite_conflicts=False)
         hr_import.rebuild(self.conn, TODAY)
-        self.assertEqual(set(self.comps("Hansen Kari")), {"sterrad", "poliklinikker_lospakk"})
+        self.assertEqual(set(self.comps("Hansen Kari")), {"sterrad"})
 
-    def test_separate_columns_win_over_the_combined_one(self):
-        header = HEADER + ["Sterrad"]
+    def test_the_two_interim_columns_fold_into_one_ja_in_either_gives_ja(self):
+        header = HEADER[:-1] + ["Sterrad", "Poliklinikker/løspakk"]
         with self.conn:
-            import_id = competency.stage(self.conn, "begge.xlsx",
-                                         workbook([["Hansen Kari", "", "", "", "Ja", ""]], header))
+            import_id = competency.stage(self.conn, "r9.xlsx", workbook(
+                [["Hansen Kari", "", "", "", "", "Ja"], ["Olsen Tor", "", "", "", "Ukjent", ""]], header))
+        model = competency.review(self.conn, import_id)
+        self.assertTrue(any("gamle kolonnene" in n for n in model["notes"]))
         competency.apply_import(self.conn, import_id, overwrite_conflicts=False)
         hr_import.rebuild(self.conn, TODAY)
-        self.assertEqual(set(self.comps("Hansen Kari")), {"poliklinikker_lospakk"})
+        self.assertEqual(self.comps("Hansen Kari"), {"sterrad": ("qualified", None)})
+        self.assertEqual(self.comps("Olsen Tor"), {"sterrad": ("uncertain", None)})
 
     def test_standard_set_applies_to_temps_only(self):
         hr_import.rebuild(self.conn, TODAY)
@@ -299,7 +300,8 @@ class TempsInTheFormTest(RealModeBase):
                                                     "kontrollsone": ("qualified", None)})
 
     def test_a_temp_with_own_competencies_is_edited_cell_by_cell(self):
-        competency.apply_changes(self.conn, [{"key": "Vikar Vera", "col": "Sterrad", "old": "", "new": "qualified"}])
+        competency.apply_changes(self.conn, [{"key": "Vikar Vera", "col": "Sterrad + poliklinikker/løspakk",
+                                              "old": "", "new": "qualified"}])
         wb, ws, heads, rows = self.form()
         vera = rows["Vikar Vera"]
         self.assertEqual(ws.cell(row=vera, column=heads.index("Stilling") + 1).value, "VIKAR – egen kompetanse")
@@ -308,7 +310,7 @@ class TempsInTheFormTest(RealModeBase):
         import_id = self.stage(wb)
         competency.apply_import(self.conn, import_id, overwrite_conflicts=False)
         self.assertEqual(competency.current_values(self.conn)["Vikar Vera"],
-                         {"Sterrad": "qualified", "Kontrollsone": "uncertain"})
+                         {"Sterrad + poliklinikker/løspakk": "qualified", "Kontrollsone": "uncertain"})
 
 
 class CsvAndPersonIdTest(RealModeBase):
@@ -324,9 +326,9 @@ class CsvAndPersonIdTest(RealModeBase):
         self.assertEqual(model["linked"], {"Kari Hansen": "Hansen Kari"})
         competency.apply_import(self.conn, import_id, overwrite_conflicts=False)
         values = competency.current_values(self.conn)
-        self.assertEqual(values["Hansen Kari"], {"Kontrollsone": "qualified",
-                                                 "Poliklinikker/løspakk": "uncertain"})
-        self.assertEqual(values["Olsen Tor"], {"Sterrad": "qualified"})
+        self.assertEqual(values["Hansen Kari"], {"Kontrollsone": "qualified",          # the old columns fold
+                                                 "Sterrad + poliklinikker/løspakk": "uncertain"})
+        self.assertEqual(values["Olsen Tor"], {"Sterrad + poliklinikker/løspakk": "qualified"})
 
     def test_a_comma_separated_utf8_list_works_too(self):
         text = self.CSV.replace(";", ",")
@@ -346,8 +348,8 @@ class CsvAndPersonIdTest(RealModeBase):
         heads = [ws.cell(row=2, column=c).value for c in range(1, ws.max_column + 1)]
         pid = heads.index("PersonID") + 1
         self.assertEqual([ws.cell(row=r, column=pid).value for r in (3, 4)], ["1001", "1002"])
-        self.assertIn("Sterrad", heads)
-        self.assertIn("Poliklinikker/løspakk", heads)
+        self.assertIn("Sterrad + poliklinikker/løspakk", heads)
+        self.assertNotIn("Poliklinikker/løspakk", heads)
 
 
 class ManualTimesTest(RealModeBase):

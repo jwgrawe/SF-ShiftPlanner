@@ -7,8 +7,7 @@ driftskoordinator;Driftskoordinator;Driftskoordinator;"Tom i kildefilen; DK iden
 ansvarsvakt;Ansvarsvakt;Ansvarsvakt;
 kontrollsone;Kontrollsone;Kontrollsone;
 arbeidsbord;Arbeidsbord/brikkelegging;Arbeidsbord/brikkelegging;
-sterrad;Sterrad;Sterrad;"Egen kolonne fra R9 (Q20); en eldre fil med samlekolonnen «Sterrad + poliklinikker/løspakk» setter begge"
-poliklinikker_lospakk;Poliklinikker/løspakk;Poliklinikker/løspakk;"Egen kolonne fra R9 (Q20); en eldre fil med samlekolonnen «Sterrad + poliklinikker/løspakk» setter begge"
+sterrad;Sterrad + poliklinikker/løspakk;Sterrad + poliklinikker/løspakk;"Én kolonne igjen fra R29; en fil med de to kolonnene «Sterrad» og «Poliklinikker/løspakk» (R9–R28) gir Ja om én av dem er Ja"
 produksjon_steril;Produksjon, steril sone;Produksjon, steril sone;
 gang_vognvask;Gang/vognvaskere;Gang/vognvaskemaskiner;Tom i kildefilen – antatt dekket av produksjon_steril (Q24)
 utpost_kir_pol;Kir. Pol.;Kirurgisk poliklinikk;

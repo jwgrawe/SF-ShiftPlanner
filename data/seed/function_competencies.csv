@@ -11,7 +11,6 @@ ren_dk_ansvarsvakt;ansvarsvakt;2;Fallback: ansvarsvakt-kompetent (D41)
 ren_kontrollsone;kontrollsone;1;
 ren_arbeidsbord;arbeidsbord;1;
 ren_sterrad;sterrad;1;
-ren_poliklinikker_lospakk;poliklinikker_lospakk;1;
 steril_produksjon;produksjon_steril;1;
 steril_gang_vognvask;gang_vognvask;1;
 steril_gang_vognvask;produksjon_steril;2;Antakelse inntil avklart (Q24)
