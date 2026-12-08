@@ -49,7 +49,7 @@ def main() -> int:
     shift_codes = load("shift_codes.csv")
     rotation_rules = load("rotation_rules.csv")
     planner_settings = load("planner_settings.csv")
-    rotation_swaps = load("rotation_swaps.csv")
+    rotation_roles = load("rotation_roles.csv")
     employees = load("employees.csv")
     employee_competencies = load("employee_competencies.csv")
     preferences = load("employee_preferences.csv")
@@ -181,24 +181,14 @@ def main() -> int:
         for code in filter(None, (row.get("lead_codes") or "").split(";")):
             if code not in known_codes:
                 errors.append(f"functions.csv: {row['function_id']}: lead code {code!r} not in shift_codes.csv")
-    check_unique(rotation_swaps, "swap_id", "rotation_swaps.csv")
-    for row in rotation_swaps:
-        sides = []
-        for column in ("side_a", "side_b"):
-            tokens = [t.strip() for t in row[column].split(";") if t.strip()]
-            if not tokens:
-                errors.append(f"rotation_swaps.csv: {row['swap_id']}: {column} is empty")
-            for token in tokens:
-                if token.startswith("zone:") and token[5:] not in zone_ids:
-                    errors.append(f"rotation_swaps.csv: {row['swap_id']}: unknown zone {token!r}")
-                elif not token.startswith("zone:") and token not in function_ids:
-                    errors.append(f"rotation_swaps.csv: {row['swap_id']}: unknown function {token!r}")
-            sides.append({f["function_id"] for f in functions
-                          if f["function_id"] in tokens or f"zone:{f['zone_id']}" in tokens})
-        if len(sides) == 2 and sides[0] & sides[1]:
-            errors.append(f"rotation_swaps.csv: {row['swap_id']}: a function is on both sides")
-        if row["active"] not in {"yes", "no"}:
-            errors.append(f"rotation_swaps.csv: {row['swap_id']}: bad active {row['active']!r}")
+    check_unique(rotation_roles, "function_id", "rotation_roles.csv")
+    for row in rotation_roles:
+        if row["function_id"] not in function_ids:
+            errors.append(f"rotation_roles.csv: unknown function {row['function_id']!r}")
+        if row["role"] not in {"roterer", "reserve", "blir"}:
+            errors.append(f"rotation_roles.csv: {row['function_id']}: bad role {row['role']!r}")
+    if sum(r["role"] == "reserve" for r in rotation_roles) > 1:
+        errors.append("rotation_roles.csv: more than one reserve")
 
     for row in employees:
         if row["works_at"] not in {"sf", "utpost_fast"}:

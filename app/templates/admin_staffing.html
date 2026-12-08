@@ -2,42 +2,37 @@
 {% from "_macros.html" import log_panel %}
 {% block admin_content %}
 <p class="intro small"><strong>Grunnbemanningen:</strong> hvor mange ansatte som trengs hvor, time for time, og hvordan
-hver vaktgruppe planlegges. Tallene startet fra avdelingens Excel-ark; endrer du dem her, beholdes de også når appen
+hver funksjon bemannes. Tallene startet fra avdelingens Excel-ark; endrer du dem her, beholdes de også når appen
 oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som allerede er planlagt.</p>
 
-{# ------------------------------------------------------------ shift groups #}
-<form method="post" action="/admin/bemanning/grupper" class="card" id="grupper">
-  <h2 class="bm-h">Vaktgrupper</h2>
-  <p class="muted small">Om natten og i helgene plasseres bare ansvarsvakten; resten står i planen som
-    «fordeles etter behov», med sine tider.</p>
-  <table class="bm-groups">
-    {% for g in groups %}
-      <tr><th>{{ g.label }}</th>
-        <td><select name="mode_{{ g.category }}">
-          {% for key, label in group_modes.items() %}<option value="{{ key }}" {% if g.mode == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
-        </select></td></tr>
-    {% endfor %}
-  </table>
-  <button class="btn secondary" type="submit">Lagre vaktgrupper</button>
-</form>
-
-{# ------------------------------------------------------------ etter behov #}
-<form method="post" action="/admin/bemanning/etter-behov" class="card" id="etter-behov">
-  <h2 class="bm-h">Fordeles spesifikt eller etter behov</h2>
-  <p class="muted small">Som standard <strong>fordeles</strong> en funksjon <strong>spesifikt</strong>: planen setter
-    bestemte ansatte på den, så mange som tabellen under sier. Huk av for «etter behov» der det ikke skal være slik –
-    da deles arbeidet av dem som er i sonen, planen viser «fordeles etter behov», og antallet i tabellen under brukes
-    ikke for den vaktgruppen.</p>
+{# ------------------------------------------------------------ how each function is staffed #}
+<form method="post" action="/admin/bemanning/bemanningsmate" class="card" id="bemanningsmate">
+  <h2 class="bm-h">Hvordan funksjonene bemannes</h2>
+  <p class="muted small bm-lead">For hver funksjon og vaktgruppe: skal planen sette bestemte ansatte på funksjonen
+    (<strong>navngis</strong>), eller skal de som er i sonen dele arbeidet mellom seg (<strong>etter behov</strong>)?
+    Står hele vaktgruppen på «etter behov», plasseres bare ansvarsvakten, og de andre står i planen med sine tider.
+    I helgene gjelder kolonnen Helg for alle som er på jobb.</p>
+  <div class="tablewrap">
   <table class="bm-modes">
-    <tr><th></th>{% for c, label in named_groups %}<th>{{ label }}</th>{% endfor %}</tr>
+    <thead><tr><th>Funksjon</th><th>Hvem den får</th>
+      {% for c, label in mode_groups %}<th class="bm-modecol">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>
     {% for f in functions %}
-      <tr><th>{{ f.name }}</th>
-        {% for c, label in named_groups %}
-          <td><label class="bm-check"><input type="checkbox" name="eb_{{ f.function_id }}_{{ c }}" value="1"
-            {% if f.etter_behov[c] %}checked{% endif %}> <span class="small">etter behov</span></label></td>
-        {% endfor %}</tr>
+      <tr>
+        <th><span class="badge {{ f.zone_id }} bm-zonedot" aria-hidden="true"></span>{{ f.name }}</th>
+        <td class="muted small">{{ f.role }}</td>
+        {% for c, label in mode_groups %}
+          <td class="bm-modecell">
+            <select name="mode_{{ f.function_id }}_{{ c }}" class="bm-mode {{ f.modes[c] }}" aria-label="{{ f.name }}, {{ label }}">
+              {% for key, text in mode_labels.items() %}<option value="{{ key }}" {% if f.modes[c] == key %}selected{% endif %}>{{ text }}</option>{% endfor %}
+            </select></td>
+        {% endfor %}
+      </tr>
     {% endfor %}
+    </tbody>
   </table>
+  </div>
+  <p class="muted small">Driftskoordinatoren er ikke med her: den står alltid på den som har DK- eller DKK-kode.</p>
   <button class="btn secondary" type="submit">Lagre</button>
 </form>
 
@@ -71,6 +66,11 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
   <button class="btn secondary" type="submit">Lagre arbeidsbord</button>
 </form>
 <script>
+// The grid's cells show their choice by colour, also while changing it.
+document.querySelectorAll("select.bm-mode").forEach(function (sel) {
+  sel.addEventListener("change", function () { sel.className = "bm-mode " + sel.value; });
+});
+
 (function () {
   // Drag a row by its grip to reorder; the order on the page is the order saved.
   var body = document.querySelector("#bm-tables tbody"), dragged = null;
@@ -145,7 +145,7 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
   <p class="muted small">«Totalt» for en sone er minst så mange i sonen, også dem på sonens egne funksjoner; resten går
     til sonens produksjon (regnes ut). I ren sone er det et minimum – flere går til Arbeidsbord. Rød celle: funksjonene
     i sonen trenger flere enn sonen har.
-    {% if night_unused %}Om natten plasseres bare ansvarsvakten (se Vaktgrupper), så tallene for natten brukes ikke nå.{% endif %}
+    {% if night_unused %}Om natten plasseres bare ansvarsvakten (se «Hvordan funksjonene bemannes»), så tallene for natten brukes ikke nå.{% endif %}
     Helg og helligdag: bare ansvarsvakten.</p>
 </form>
 

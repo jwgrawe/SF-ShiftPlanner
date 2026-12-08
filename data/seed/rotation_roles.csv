@@ -1,0 +1,10 @@
+﻿function_id;role;notes
+uren_produksjon;roterer;Q18: alle i uren sone bytter med dem på Arbeidsbord ved rulleringen
+uren_daglige_rutiner;roterer;
+uren_manuell_rengjoring;roterer;
+uren_gangen;roterer;
+ren_kontrollsone;blir;Q18c: de to i kontrollsonen bytter oppgaver seg imellom
+ren_arbeidsbord;reserve;Bytter med uren sone, og fyller funksjoner som trenger flere etter rulleringen
+ren_sterrad;blir;
+steril_produksjon;blir;
+steril_gang_vognvask;blir;

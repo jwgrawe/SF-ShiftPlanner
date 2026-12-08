@@ -190,10 +190,10 @@ def build(conn: sqlite3.Connection, date: dt.date) -> DayProblem:
               for f, hours in required.items() if any(hours.values())]
     zone_min = {z: {t: hours.get(t.hour, 0) for t in slots} for z, hours in zone_total.items() if any(hours.values())}
 
-    swaps = service.rotation_swaps(conn)
-    side_a = frozenset(f for s in swaps for f in s["a"])
-    side_b = frozenset(f for s in swaps for f in s["b"])
-    fmodes = service.function_modes(conn)
+    roles = service.rotation_roles(conn)
+    side_a = frozenset(f for f, r in roles.items() if r == "roterer")
+    side_b = frozenset(f for f, r in roles.items() if r == "reserve")
+    shared = service.etter_behov(conn, date)
     demand_posts = {f for posts, _ in demand for f in posts}
     planned_posts = frozenset(demand_posts | set(structure["zone_fill"].values())
                               | ({structure["remainder"]} if structure["remainder"] else set()))
@@ -234,11 +234,11 @@ def build(conn: sqlite3.Connection, date: dt.date) -> DayProblem:
     # shifts who stays in ren sone all shift – on Sterrad + poliklinikker/løspakk
     # if possible, else on Arbeidsbord – and doesn't rotate.
     from app import ansvar as ansvar_mod
-    ansvar_posts = {r[0]: int(r[1]) for r in conn.execute(
-        "SELECT function_id, ansvar FROM functions WHERE active = 'yes' AND COALESCE(ansvar, '') <> ''")}
+    ansvar_posts = service.ansvar_posts(conn)
     leads = ansvar_mod.lead_codes(conn)
-    ansvar_people = frozenset((ansvar_mod.eligible(conn) | {e for e, sh in shifts.items() if sh["code"] in leads})
-                              & set(people))
+    groups = service.ansvar_groups(conn)
+    ansvar_people = frozenset(e for e in (ansvar_mod.eligible(conn) | {e for e, sh in shifts.items() if sh["code"] in leads})
+                              if e in people and (people[e].category in groups or people[e].lead))
     lead_halves = [h for h in halves if people[h.person].lead]
     ansvar_slots = tuple(t for t in slots if not any(h.share(t) >= 0.99 for h in lead_halves))
 
@@ -249,7 +249,7 @@ def build(conn: sqlite3.Connection, date: dt.date) -> DayProblem:
         demand=demand, zone_min=zone_min, zone_fill=dict(structure["zone_fill"]),
         remainder=structure["remainder"], adhoc=structure["adhoc"],
         side_a=side_a, side_b=side_b,
-        etter_behov=frozenset((f, c) for (f, c), mode in fmodes.items() if mode == "etter_behov"),
+        etter_behov=frozenset(shared),
         planned_posts=planned_posts, handover=handover, locked=locked,
         ansvar_posts=ansvar_posts, ansvar_people=ansvar_people, ansvar_slots=ansvar_slots, previous=previous, choice=contingency.values(conn),
         exposure={"threshold": rules["threshold"], "cap": rules["cap"], "target": rules["target"],

@@ -52,7 +52,7 @@ class SterradPoliklinikkerTest(unittest.TestCase):
 
     def test_everything_points_at_the_one_function_and_competency(self):
         ran = db.migrate(self.conn)
-        self.assertEqual(ran, ["_m1_sterrad_poliklinikker"])
+        self.assertEqual(ran[0], "_m1_sterrad_poliklinikker")
         self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], len(db.MIGRATIONS))
         # the seed reload on the next start finds nothing dangling
         self.conn.execute("PRAGMA foreign_keys = OFF")
@@ -81,6 +81,91 @@ class SterradPoliklinikkerTest(unittest.TestCase):
         self.assertEqual(db.migrate(self.conn), [])
         db.init_schema(self.conn)                                  # every start calls it again
         self.assertEqual(self.conn.execute("PRAGMA user_version").fetchone()[0], len(db.MIGRATIONS))
+
+
+
+class StaffingGridTest(unittest.TestCase):
+    """Migration 2 (D145): «Vaktgrupper» and P6 become columns of the grid;
+    only what a manager chose by hand is carried over."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        db.set_mode("real")
+        self.conn = db.get_conn(self.tmp / "t.db")
+        db.init_schema(self.conn)
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        with self.conn:
+            importer.import_seed(self.conn, people=True)
+            self.conn.execute("PRAGMA user_version = 1")
+            self.conn.execute("CREATE TABLE shift_group_modes (category TEXT PRIMARY KEY, mode TEXT NOT NULL, "
+                              "notes TEXT, edited INTEGER NOT NULL DEFAULT 0)")
+            self.conn.executemany("INSERT INTO shift_group_modes (category, mode, edited) VALUES (?, ?, ?)",
+                                  [("tidligvakt", "planlegg", 0), ("senvakt", "kun_ansvarsvakt", 1),
+                                   ("nattevakt", "planlegg", 1), ("helgevakt", "kun_ansvarsvakt", 0)])
+            self.conn.execute("INSERT INTO contingency_settings (rule_id, value) VALUES ('P6', 'full')")
+        self.conn.execute("PRAGMA foreign_keys = ON")
+
+    def tearDown(self):
+        self.conn.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_hand_made_choices_become_grid_cells(self):
+        self.assertEqual(db.migrate(self.conn)[0], "_m2_staffing_grid")
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        with self.conn:
+            importer.import_seed(self.conn, people=False)        # the next start: edited rows are kept
+        modes = {(r[0], r[1]): r[2] for r in self.conn.execute("SELECT function_id, category, mode FROM function_modes")}
+        for f in ("ren_kontrollsone", "ren_arbeidsbord", "uren_produksjon"):
+            self.assertEqual(modes[(f, "nattevakt")], "navngitt")     # «planlegg» at night, chosen by hand
+            self.assertEqual(modes[(f, "helgevakt")], "navngitt")     # P6 «full»
+            self.assertEqual(modes[(f, "senvakt")], "etter_behov")    # «kun ansvarsvakt» on aftenvakt
+        self.assertNotIn(("ren_dk_ansvarsvakt", "nattevakt"), modes)  # the DK isn't in the grid
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'shift_group_modes'").fetchone())
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM contingency_settings WHERE rule_id = 'P6'").fetchone())
+
+
+
+class RotationRolesTest(unittest.TestCase):
+    """Migration 3 (D146): swap pairs become one role per function."""
+
+    def make(self, swaps):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        db.set_mode("real")
+        conn = db.get_conn(self.tmp / "t.db")
+        self.addCleanup(conn.close)
+        db.init_schema(conn)
+        conn.execute("PRAGMA foreign_keys = OFF")
+        with conn:
+            importer.import_seed(conn, people=True)
+            conn.execute("PRAGMA user_version = 2")
+            conn.execute("CREATE TABLE rotation_swaps (swap_id TEXT PRIMARY KEY, name TEXT NOT NULL, side_a TEXT NOT NULL, "
+                         "side_b TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, notes TEXT, edited INTEGER NOT NULL DEFAULT 0)")
+            conn.executemany("INSERT INTO rotation_swaps (swap_id, name, side_a, side_b, active, edited) VALUES (?, ?, ?, ?, ?, ?)",
+                             swaps)
+        return conn
+
+    def roles(self, conn):
+        db.migrate(conn)
+        with conn:
+            importer.import_seed(conn, people=False)
+        self.assertIsNone(conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'rotation_swaps'").fetchone())
+        return {r[0]: r[1] for r in conn.execute("SELECT function_id, role FROM rotation_roles")}
+
+    def test_the_standard_rules_leave_the_seed_roles(self):
+        conn = self.make([("uren_arbeidsbord", "U", "zone:uren", "ren_arbeidsbord", 1, 1),     # «edited», but the same
+                          ("kontrollsone_arbeidsbord", "K", "ren_kontrollsone", "ren_arbeidsbord", 0, 0)])
+        roles = self.roles(conn)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM rotation_roles WHERE edited = 1").fetchone()[0], 0)
+        self.assertEqual((roles["uren_gangen"], roles["ren_arbeidsbord"], roles["ren_kontrollsone"]),
+                         ("roterer", "reserve", "blir"))
+
+    def test_a_rule_switched_on_by_hand_is_kept(self):
+        conn = self.make([("uren_arbeidsbord", "U", "zone:uren", "ren_arbeidsbord", 1, 0),
+                          ("kontrollsone_arbeidsbord", "K", "ren_kontrollsone", "ren_arbeidsbord", 1, 1)])
+        roles = self.roles(conn)
+        self.assertEqual((roles["uren_produksjon"], roles["ren_kontrollsone"], roles["ren_sterrad"]),
+                         ("roterer", "roterer", "blir"))
 
 
 if __name__ == "__main__":

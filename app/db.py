@@ -75,8 +75,6 @@ CREATE TABLE IF NOT EXISTS rotation_rules (
     category TEXT PRIMARY KEY, rotation_time TEXT, notes TEXT);
 CREATE TABLE IF NOT EXISTS planner_settings (
     key TEXT PRIMARY KEY, value REAL NOT NULL, notes TEXT);
--- Who swaps with whom at the rotation point (D107). A side is a list of
--- function ids and/or «zone:<zone_id>», separated by «;».
 -- Changes on the floor a manager records (D119): they win over turnus and
 -- ukeplan for that person and day. date = the day the shift starts.
 -- kind: 'vakt' (another shift code) | 'tid' (own times) | 'fri' (not working).
@@ -108,19 +106,22 @@ CREATE TABLE IF NOT EXISTS plan_edits (
 CREATE TABLE IF NOT EXISTS ansvar_assignments (
     plan_date TEXT NOT NULL, employee_id TEXT NOT NULL REFERENCES employees(employee_id),
     start TEXT NOT NULL, end TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, source TEXT);
--- How each shift group is planned (D131): 'planlegg' – functions are filled;
--- 'kun_ansvarsvakt' – only the ansvarsvakt is placed, the rest «fordeles
--- etter behov» (nights, weekends). App-owned once edited.
-CREATE TABLE IF NOT EXISTS shift_group_modes (
-    category TEXT PRIMARY KEY, mode TEXT NOT NULL, notes TEXT, edited INTEGER NOT NULL DEFAULT 0);
--- A function nobody is named to in a shift group (D131): its work is shared
--- by the zone («fordeles etter behov»), e.g. Manuell rengjøring in dagvakt.
+-- How each function is staffed in each shift group (D131, D145):
+-- 'navngitt' (named, as many as Grunnbemanning says) or 'etter_behov'
+-- (nobody named; the zone shares the work). No row = named. A group where
+-- every function is «etter behov» only gets the ansvarsvakt (nights).
 CREATE TABLE IF NOT EXISTS function_modes (
     function_id TEXT NOT NULL, category TEXT NOT NULL, mode TEXT NOT NULL, notes TEXT,
     edited INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (function_id, category));
-CREATE TABLE IF NOT EXISTS rotation_swaps (
-    swap_id TEXT PRIMARY KEY, name TEXT NOT NULL, side_a TEXT NOT NULL, side_b TEXT NOT NULL,
-    active INTEGER NOT NULL DEFAULT 1, notes TEXT, edited INTEGER NOT NULL DEFAULT 0);
+-- What each function does at the rotation point (D146): 'roterer' (goes to
+-- the reserve), 'reserve' (Arbeidsbord: takes their place and fills posts
+-- that grow) or 'blir' (stays all shift). No row = 'blir'.
+-- Rule settings that are text, not numbers (D147): e.g. where the
+-- ansvarsvakt stands and which shift groups may hold it.
+CREATE TABLE IF NOT EXISTS rule_settings (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL, notes TEXT, edited INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS rotation_roles (
+    function_id TEXT PRIMARY KEY, role TEXT NOT NULL, notes TEXT, edited INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS opening_hours (
     period_type TEXT, shift_type TEXT, sort_order INTEGER, weekday TEXT,
     weekday_num INTEGER, start TEXT, end TEXT);
@@ -296,9 +297,6 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "functions", "lead_codes", "TEXT")
     # Rows the printed plan tints (R26: uren sone and kontrollsone, as on the old plan).
     _ensure_column(conn, "functions", "highlight", "TEXT")
-    # Where the ansvarsvakt stands when it isn't the DK (R29): 1 = preferred
-    # post (Sterrad + poliklinikker/løspakk), 2 = otherwise (Arbeidsbord).
-    _ensure_column(conn, "functions", "ansvar", "TEXT")
     for table in ("rotation_rules", "planner_settings"):
         _ensure_column(conn, table, "edited", "INTEGER NOT NULL DEFAULT 0")
     _ensure_column(conn, "plan_days", "manually_edited", "INTEGER NOT NULL DEFAULT 0")
@@ -391,8 +389,9 @@ def _m1_sterrad_poliklinikker(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE staffing_demand SET row_type = 'function', function_ids = ? WHERE function_ids = ?",
                          (new_f, ids))
     conn.execute("DELETE FROM staffing_demand WHERE function_ids = ?", (old_f,))
-    conn.execute("UPDATE rotation_swaps SET side_a = replace(side_a, ?, ?), side_b = replace(side_b, ?, ?)",
-                 (old_f, new_f, old_f, new_f))
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'rotation_swaps'").fetchone():   # gone in m3
+        conn.execute("UPDATE rotation_swaps SET side_a = replace(side_a, ?, ?), side_b = replace(side_b, ?, ?)",
+                     (old_f, new_f, old_f, new_f))
     _merge_competency(conn, "employee_competencies", "employee_id", old_c, new_c)
     _merge_competency(conn, "competency_rows", "full_name", old_c, new_c)
     for status, in conn.execute("SELECT status FROM standard_competencies WHERE competency_id = ?", (old_c,)).fetchall():
@@ -403,7 +402,66 @@ def _m1_sterrad_poliklinikker(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM standard_competencies WHERE competency_id = ?", (old_c,))
 
 
-MIGRATIONS = [_m1_sterrad_poliklinikker]
+def _m2_staffing_grid(conn: sqlite3.Connection) -> None:
+    """R31/D145: «Vaktgrupper» (planlegg / kun ansvarsvakt) and P6 (helg)
+    become columns in the function × shift-group grid. The seed now has
+    «etter behov» for every function at night and in the Helg column, so only
+    choices a manager made by hand need carrying over."""
+    fns = [r[0] for r in conn.execute(
+        "SELECT function_id FROM functions WHERE active = 'yes' AND staffing_mode IN "
+        "('demand', 'rest', 'remainder', 'adhoc_zone') AND COALESCE(lead_codes, '') = ''")]
+
+    def set_group(category: str, mode: str) -> None:
+        conn.executemany(
+            "INSERT INTO function_modes (function_id, category, mode, edited) VALUES (?, ?, ?, 1) "
+            "ON CONFLICT(function_id, category) DO UPDATE SET mode = excluded.mode, edited = 1",
+            [(f, category, mode) for f in fns])
+
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'shift_group_modes'").fetchone():
+        for category, mode in conn.execute("SELECT category, mode FROM shift_group_modes WHERE edited = 1").fetchall():
+            if mode == "planlegg" and category in ("nattevakt", "helgevakt"):
+                set_group(category, "navngitt")
+            elif mode == "kun_ansvarsvakt" and category not in ("nattevakt", "helgevakt"):
+                set_group(category, "etter_behov")
+        conn.execute("DROP TABLE shift_group_modes")
+    p6 = conn.execute("SELECT value FROM contingency_settings WHERE rule_id = 'P6'").fetchone()
+    if p6 is not None and p6[0] == "full":
+        set_group("helgevakt", "navngitt")
+    conn.execute("DELETE FROM contingency_settings WHERE rule_id = 'P6'")
+
+
+def _m3_rotation_roles(conn: sqlite3.Connection) -> None:
+    """R31/D146: swap pairs («side A ↔ side B», with «zone:…» tokens) become
+    one role per function. Only rules a manager changed are carried over –
+    otherwise the seed's roles say the same as the standard swap did."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'rotation_swaps'").fetchone():
+        return
+    swaps = conn.execute("SELECT swap_id, side_a, side_b, active, edited FROM rotation_swaps").fetchall()
+    standard = {"uren_arbeidsbord", "kontrollsone_arbeidsbord"}
+    if any(r["edited"] or r["swap_id"] not in standard for r in swaps):
+        def expand(side: str) -> set:
+            out = set()
+            for token in (t.strip() for t in (side or "").split(";")):
+                if token.startswith("zone:"):
+                    out |= {r[0] for r in conn.execute(
+                        "SELECT function_id FROM functions WHERE zone_id = ? AND staffing_mode <> 'adhoc'", (token[5:],))}
+                elif token:
+                    out.add(token)
+            return out
+        a = set().union(*(expand(r["side_a"]) for r in swaps if r["active"])) if swaps else set()
+        b = set().union(*(expand(r["side_b"]) for r in swaps if r["active"])) if swaps else set()
+        from app.importer import read_csv
+        standard_roles = {r["function_id"]: r["role"] for r in read_csv("rotation_roles.csv")}
+        for (f,) in conn.execute("SELECT function_id FROM functions WHERE staffing_mode <> 'adhoc'").fetchall():
+            role = "reserve" if f in b else "roterer" if f in a else "blir"
+            if role == standard_roles.get(f, "blir"):
+                continue                      # the same as the standard: let the seed own it
+            conn.execute("INSERT INTO rotation_roles (function_id, role, edited) VALUES (?, ?, 1) "
+                         "ON CONFLICT(function_id) DO UPDATE SET role = excluded.role, edited = 1", (f, role))
+    conn.execute("DROP TABLE rotation_swaps")
+
+
+MIGRATIONS = [_m1_sterrad_poliklinikker, _m2_staffing_grid, _m3_rotation_roles]
 
 
 def migrate(conn: sqlite3.Connection) -> list[str]:

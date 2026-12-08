@@ -29,7 +29,6 @@ import sqlite3
 from app import domain
 
 COMPETENCIES = ("ansvarsvakt", "driftskoordinator")
-NEVER = ("mellomvakt",)                 # categories that never hold it (R26)
 HISTORY_DAYS = 28
 SUGGEST_WITHIN = dt.timedelta(hours=3)  # «starts/ends close to the gap»
 
@@ -115,8 +114,10 @@ def chain(conn: sqlite3.Connection, date: dt.date, shifts: dict[str, dict],
         return [], []
     leads = lead_codes(conn)
     can = eligible(conn) | {e for e, shift in shifts.items() if shift["code"] in leads}
+    from app import service
+    groups = service.ansvar_groups(conn)                  # not Mellomvakt (R26, D147)
     candidates = {e: span for e, span in s.items()
-                  if e in can and shifts[e]["category"] not in NEVER}
+                  if e in can and (shifts[e]["category"] in groups or shifts[e]["code"] in leads)}
     holds = recent_holds(conn, date)
     date_str = date.isoformat()
     ren = lead_zone(conn) if placements is not None else None

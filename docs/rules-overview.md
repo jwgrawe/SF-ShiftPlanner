@@ -11,6 +11,16 @@ the data, the planner and the pages organised around the same few rule
 The mock-up `docs/mockups/planregler-skisse.html` shows what the
 Planregler page could look like (open it in a browser).
 
+**Status (R31):** the proposal was approved and §4.1–4.3 and §5 are done
+(D145–D149): the five staffing switches are one grid, swap pairs are
+rotation roles, the ansvarsvakt settings are data, the catalogue
+(`app/rulebook.py`) writes every rule on Planregler («Slik planlegges en
+dag»), and the editor has «Hvorfor?» and a plan summary. Still open:
+heavy-work intensity editable in the app, the internal shift-group names,
+one settings table, competency depth and demand-vs-capacity figures, and
+retiring the step-by-step planner (§4.4). The inventory below describes the
+state *before* R31.
+
 ---
 
 ## 1. Short answer

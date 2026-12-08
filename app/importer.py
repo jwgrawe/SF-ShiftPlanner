@@ -47,10 +47,10 @@ def import_seed(conn: sqlite3.Connection, people: bool = True) -> dict[str, int]
     counts["functions"] = insert(
         conn, "functions",
         ["function_id", "zone_id", "name", "short_name", "staffing_mode", "active",
-         "sort_order", "fill_priority", "lead_codes", "highlight", "ansvar", "notes"],
+         "sort_order", "fill_priority", "lead_codes", "highlight", "notes"],
         [(r["function_id"], r["zone_id"], r["name"], r["short_name"], r["staffing_mode"],
           r["active"], int(r["sort_order"]), int(r["fill_priority"]) if r.get("fill_priority") else None,
-          r.get("lead_codes") or None, r.get("highlight") or None, r.get("ansvar") or None, r["notes"]) for r in read_csv("functions.csv")],
+          r.get("lead_codes") or None, r.get("highlight") or None, r["notes"]) for r in read_csv("functions.csv")],
     )
     counts["competency_types"] = insert(
         conn, "competency_types", ["competency_id", "name", "source_column", "notes"],
@@ -181,16 +181,17 @@ def seed_rules(conn: sqlite3.Connection) -> dict[str, int]:
                ON CONFLICT(key) DO UPDATE SET value = excluded.value, notes = excluded.notes
                WHERE planner_settings.edited = 0""",
             (r["key"], float(r["value"]), r["notes"]))
-    swaps = read_csv("rotation_swaps.csv")
-    for r in swaps:
+    for r in read_csv("rule_settings.csv"):
         conn.execute(
-            """INSERT INTO rotation_swaps (swap_id, name, side_a, side_b, active, notes)
-               VALUES (?, ?, ?, ?, ?, ?)
-               ON CONFLICT(swap_id) DO UPDATE SET name = excluded.name, side_a = excluded.side_a,
-                   side_b = excluded.side_b, active = excluded.active, notes = excluded.notes
-               WHERE rotation_swaps.edited = 0""",
-            (r["swap_id"], r["name"], r["side_a"], r["side_b"],
-             1 if r["active"].strip().lower() in ("yes", "ja", "1") else 0, r["notes"]))
+            """INSERT INTO rule_settings (key, value, notes) VALUES (?, ?, ?)
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value, notes = excluded.notes
+               WHERE rule_settings.edited = 0""", (r["key"], r["value"], r["notes"]))
+    roles = read_csv("rotation_roles.csv")
+    for r in roles:
+        conn.execute(
+            """INSERT INTO rotation_roles (function_id, role, notes) VALUES (?, ?, ?)
+               ON CONFLICT(function_id) DO UPDATE SET role = excluded.role, notes = excluded.notes
+               WHERE rotation_roles.edited = 0""", (r["function_id"], r["role"], r["notes"]))
     tables = read_csv("worktables.csv")
     for r in tables:
         conn.execute(
@@ -200,12 +201,6 @@ def seed_rules(conn: sqlite3.Connection) -> dict[str, int]:
                WHERE worktables.edited = 0""",
             (r["row_id"], r["name"], int(r["tables"] or 1), int(r["sort_order"] or 0),
              1 if r["active"].strip().lower() in ("yes", "ja", "1") else 0, r["notes"]))
-    groups = read_csv("shift_group_modes.csv")
-    for r in groups:
-        conn.execute(
-            """INSERT INTO shift_group_modes (category, mode, notes) VALUES (?, ?, ?)
-               ON CONFLICT(category) DO UPDATE SET mode = excluded.mode, notes = excluded.notes
-               WHERE shift_group_modes.edited = 0""", (r["category"], r["mode"], r["notes"]))
     modes = read_csv("function_modes.csv")
     seeded = {(r["function_id"], r["category"]) for r in modes}
     for r in modes:
@@ -217,7 +212,7 @@ def seed_rules(conn: sqlite3.Connection) -> dict[str, int]:
         if (row[0], row[1]) not in seeded:          # dropped from the seed and never edited here
             conn.execute("DELETE FROM function_modes WHERE function_id = ? AND category = ?", tuple(row))
     return {"rotation_rules": len(rotation), "planner_settings": len(settings),
-            "rotation_swaps": len(swaps), "shift_group_modes": len(groups), "function_modes": len(modes)}
+            "rotation_roles": len(roles), "function_modes": len(modes)}
 
 
 def seed_positions(conn: sqlite3.Connection) -> None:

@@ -66,11 +66,6 @@ RULES: list[Rule] = [
                   ("sone", "Sett i en sone de er kvalifisert for"),
                   ("ingen", "La være uten plassering (merknad)")),
          default="adhoc"),
-    Rule("P6", "planlegging", "Helg og helligdag",
-         choices=(("behov", "Planlegg bare ansvarsvakten; resten vises som «fordeles etter behov» "
-                            "(R26)"),
-                  ("full", "Planlegg hele dagen som en hverdag")),
-         default="behov"),
     Rule("P8", "planlegging", "Vaktlisten endres etter at en dag er planlagt",
          "F.eks. når en ny ukeplan kommer.",
          choices=(("varsle", "Varsle – «lag forslag på nytt»"),

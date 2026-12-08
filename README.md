@@ -227,14 +227,16 @@ run.py         Canonical launch: python run.py, from any folder
 | File | Contents |
 |---|---|
 | `zones.csv` | The three zones + utposter |
-| `functions.csv` | 14 functions with zone, staffing mode (`demand` / `remainder` / `adhoc_zone`), `active` flag (utposter parked, D39), `fill_priority` (which demand function the planner fills first) and `lead_codes` (shift codes that lead to the function: DK/DKK → DK/ansvarsvakt) — D109 |
+| `functions.csv` | 14 functions with zone, role (`demand` / `rest` / `remainder` / `adhoc_zone` / `adhoc`), `active` flag (utposter parked, D39), `fill_priority` (which demand function the planner fills first) and `lead_codes` (shift codes that lead to the function: DK/DKK → DK/ansvarsvakt) — D109 |
 | `competency_types.csv` | The competency catalog — decoupled from functions (D40), mirroring the competency sheet's columns |
 | `function_competencies.csv` | Which competencies qualify for which function, with priority (handles DK/ansvarsvakt merge, uren fallbacks, the Sterrad split) |
 | `function_intensity.csv` | Intensity windows per function and time of day — two tiers today: Kontrollsone 1.0, other heavy work 0.5; nights carry none (D50) |
 | `planner_settings.csv` | Starting values for the heavy-work numbers: occurrence threshold/target/cap, ledger window (D51). Edited in the app under Administrasjon → Planregler (D108) |
 | `staffing_demand.csv` | Required head-count per function/zone × hour (h00–h23), weekdays |
 | `rotation_rules.csv` | Starting rotation time per shift category (11:00 / 16:00 / 18:00 / none, D35); edited under Planregler |
-| `rotation_swaps.csv` | Who swaps with whom at the rotation point (D107): uren sone ↔ Arbeidsbord (on), Kontrollsone ↔ Arbeidsbord (ready, off); edited under Planregler |
+| `rotation_roles.csv` | What each function does at the rotation point (D146): `roterer` (uren sone), `reserve` (Arbeidsbord), `blir` (everyone else); edited under Planregler → Rullering |
+| `function_modes.csv` | Per function × shift group: `navngitt` (default) or `etter_behov`; nights and weekends are all `etter_behov`, so only the ansvarsvakt is planned (D145); edited under Grunnbemanning |
+| `rule_settings.csv` | Text-valued rule settings (D147): where the ansvarsvakt stands (`ansvar_posts`) and which shift groups may hold it (`ansvar_groups`); edited under Planregler → Ansvarsvakt |
 | `shift_codes.csv` | The starting shift-code list (26 codes): kind (`vanlig` / `egen_tid` for DX/AX / `ignoreres` for DMT/DMK), times, category and the U-code flag that keeps utpost days out of SF planning (D55). The app's own list (Administrasjon → Vaktkoder, D103) starts from it; a CSV downloaded there can replace it |
 | `opening_hours.csv` | Opening hours / period types per weekday |
 | `weekday_rules.csv` | Per-weekday deviations (utposter — currently parked), structured from free text |

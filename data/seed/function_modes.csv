@@ -3,3 +3,21 @@ uren_manuell_rengjoring;tidligvakt;etter_behov;R26/Q10: fordeles etter behov på
 uren_manuell_rengjoring;mellomvakt;etter_behov;R26/Q10
 uren_gangen;tidligvakt;etter_behov;R26/Q10: fordeles etter behov på dagvakt, navngis på aftenvakt
 uren_gangen;mellomvakt;etter_behov;R26/Q10
+uren_produksjon;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+uren_daglige_rutiner;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+uren_manuell_rengjoring;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+uren_gangen;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+ren_kontrollsone;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+ren_arbeidsbord;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+ren_sterrad;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+steril_produksjon;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+steril_gang_vognvask;nattevakt;etter_behov;R26: om natten plasseres bare ansvarsvakten (D145)
+uren_produksjon;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+uren_daglige_rutiner;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+uren_manuell_rengjoring;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+uren_gangen;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+ren_kontrollsone;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+ren_arbeidsbord;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+ren_sterrad;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+steril_produksjon;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)
+steril_gang_vognvask;helgevakt;etter_behov;R26/D21: i helgene plasseres bare ansvarsvakten (D145)

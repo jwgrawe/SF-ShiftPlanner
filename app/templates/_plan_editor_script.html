@@ -147,6 +147,37 @@
     }
   });
 
+  // ---- «Hvorfor?» (D149): the rules behind one person's place
+  function why(emp) {
+    fetch("/plan/dag/hvorfor?date=" + encodeURIComponent(date()) + "&ansatt=" + encodeURIComponent(emp),
+          { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        var box = document.getElementById("pe-why");
+        box.innerHTML = "";
+        var h = document.createElement("h2");
+        h.textContent = "Hvorfor står " + res.name + " her?";
+        var close = document.createElement("button"); close.type = "button"; close.className = "pe-why-close";
+        close.textContent = "×"; close.title = "Lukk"; close.onclick = function () { box.hidden = true; };
+        h.appendChild(close); box.appendChild(h);
+        if (res.hours) { var s = document.createElement("p"); s.className = "muted small"; s.textContent = "På jobb " + res.hours; box.appendChild(s); }
+        var ul = document.createElement("ul");
+        res.lines.forEach(function (l) {
+          var li = document.createElement("li"); li.textContent = l.text + " ";
+          if (l.rule) {
+            var a = document.createElement("a"); a.href = "/admin/regler#regel-" + l.rule;
+            a.className = "pe-why-rule"; a.textContent = "regel " + l.rule; a.title = l.title || "";
+            li.appendChild(a);
+          }
+          ul.appendChild(li);
+        });
+        box.appendChild(ul);
+        box.hidden = false;
+        box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      })
+      .catch(function () { showToast("Fikk ikke hentet forklaringen – prøv igjen.", false); });
+  }
+
   // ---- double-click menu
   function closeMenu() { menu.hidden = true; menu.innerHTML = ""; }
   document.addEventListener("click", function (e) { if (!menu.contains(e.target)) closeMenu(); });
@@ -164,6 +195,7 @@
     var h = document.createElement("div"); h.className = "pe-mh";
     h.innerHTML = "<b></b> <small></small>"; h.querySelector("b").textContent = name;
     h.querySelector("small").textContent = chip.dataset.hours; menu.appendChild(h);
+    item("Hvorfor står " + name + " her?", function () { closeMenu(); why(emp); });
     item("Gjør til ansvarsvakt (hele vakten)", function () { closeMenu(); send({ op: "ansvar", ansatt: emp }); });
     item("Meld borte …", function () { closeMenu(); awayFor(emp); });
     item(locked ? "Lås opp plasseringen" : "Lås plasseringen", function () {

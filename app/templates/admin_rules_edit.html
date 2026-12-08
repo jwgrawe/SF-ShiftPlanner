@@ -1,0 +1,162 @@
+{% extends "admin_base.html" %}
+{% from "_macros.html" import log_panel %}
+{% block admin_content %}
+{# The pages behind «Endre» on Planregler (R31, D148). #}
+<nav class="rb-crumbs small"><a href="/admin/regler">Planregler</a> <span aria-hidden="true">›</span> {{ page_title }}</nav>
+<p class="intro small">Endringer logges og gjelder nye forslag – en dag som alt er planlagt, endres ikke før du lager
+  forslag på nytt. <a href="/admin/regler{{ back_anchor }}">Se hvordan reglene lyder nå →</a></p>
+
+{% if page == "rullering" %}
+<section class="pr-section" id="tidspunkt">
+  <h2>Når det rulleres</h2>
+  <p class="small rb-help">Klokkeslettet midt i vakten da folk bytter plass, for hver vaktgruppe. La feltet stå tomt
+    for en vaktgruppe som ikke rullerer. Hvilken vaktgruppe hver vaktkode hører til, står under
+    <a href="/admin/vaktkoder">Vaktkoder</a>. Mellomvakt er vakter midt på dagen, for eksempel 12–20.</p>
+  <form method="post" action="/admin/regler/rullering">
+    <table class="rb-form-table">
+      <tr><th>Vaktgruppe</th><th>Rullerer kl.</th></tr>
+      {% for r in rotation %}
+        <tr><td>{{ r.label }}{% if r.edited %} <span class="badge edited">endret her</span>{% endif %}</td>
+            <td><input type="text" class="clock" name="time_{{ r.category }}" value="{{ r.rotation_time or '' }}"
+                       inputmode="numeric" placeholder="ingen" aria-label="Rulleringstidspunkt {{ r.label }}" style="width:5.5rem"></td></tr>
+      {% endfor %}
+    </table>
+    <button class="btn" type="submit">Lagre tidspunktene</button>
+  </form>
+</section>
+
+<section class="pr-section" id="roller">
+  <h2>Hva hver funksjon gjør ved rulleringen</h2>
+  <dl class="rb-roles">
+    <div><dt>Bytter med reserven</dt><dd>De som står her før rulleringen, går til reserven etterpå, og reservens folk tar plassene deres.</dd></div>
+    <div><dt>Reserve</dt><dd>Tar plassene til dem som bytter. Trenger en funksjon flere folk etter rulleringen, hentes de herfra; trenger en funksjon færre, går de som blir til overs, hit. Bare én funksjon kan være reserve.</dd></div>
+    <div><dt>Blir hele vakten</dt><dd>Den som står her, blir stående hele vakten.</dd></div>
+  </dl>
+  <form method="post" action="/admin/regler/roller">
+    <table class="rb-form-table">
+      <tr><th>Funksjon</th><th>Ved rulleringen</th></tr>
+      {% for zone in zones %}
+        {% for fn in functions if fn.zone_id == zone.zone_id and not fn.lead_codes %}
+          <tr><td><span class="badge {{ fn.zone_id }} bm-zonedot" aria-hidden="true"></span>{{ fn.name }}
+                {% if fn.edited %} <span class="badge edited">endret her</span>{% endif %}</td>
+              <td><select name="role_{{ fn.function_id }}">
+                {% for key, label in roles.items() %}<option value="{{ key }}" {% if fn.role == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select></td></tr>
+        {% endfor %}
+      {% endfor %}
+    </table>
+    <p class="muted small">Driftskoordinatoren er ikke med: den står på den som har DK- eller DKK-kode, hele vakten.</p>
+    <button class="btn" type="submit">Lagre</button>
+  </form>
+</section>
+
+{% elif page == "ansvarsvakt" %}
+<form method="post" action="/admin/regler/ansvarsvakt">
+<section class="pr-section" id="plass">
+  <h2>Hvor ansvarsvakten står</h2>
+  <p class="small rb-help">Når driftskoordinatoren ikke er på jobb, velger planleggeren en av de planlagte til å ha
+    ansvarsvakten. Den som får den, står på samme funksjon i ren sone hele vakten og rullerer ikke. Velg hvor den helst
+    skal stå, og eventuelt hvor den kan stå ellers.</p>
+  <table class="rb-form-table">
+    <tr><th>Funksjon</th><th>Ansvarsvakten</th></tr>
+    {% for p in ansvar.posts %}
+      <tr><td>{{ p.name }}</td>
+        <td><select name="post_{{ p.function_id }}">
+          {% for key, label in ansvar.ranks.items() %}<option value="{{ key }}" {% if p.rank == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></td></tr>
+    {% endfor %}
+  </table>
+</section>
+<section class="pr-section" id="hvem">
+  <h2>Hvem som kan ha ansvarsvakten</h2>
+  <p class="small rb-help">Den som har den, må også ha kompetanse som ansvarsvakt eller driftskoordinator
+    (se <a href="/admin/kompetanse">Kompetanse</a>).</p>
+  <div class="rb-checks">
+    {% for g in ansvar.groups %}
+      <label class="vk-check"><input type="checkbox" name="group_{{ g.category }}" value="1" {% if g.on %}checked{% endif %}> {{ g.label }}</label>
+    {% endfor %}
+  </div>
+</section>
+<button class="btn" type="submit">Lagre</button>
+</form>
+
+{% elif page == "tungt-arbeid" %}
+<section class="pr-section" id="tungt">
+  <h2>Tunge økter per uke</h2>
+  <form method="post" action="/admin/regler/innstillinger" class="pr-settings">
+    {% for s in settings %}
+      <div class="pr-setting">
+        <label for="s-{{ s.key }}"><strong>{{ s.label }}</strong>{% if s.edited %} <span class="badge edited">endret her</span>{% endif %}</label>
+        <input id="s-{{ s.key }}" type="number" name="{{ s.key }}" value="{{ s.value }}" step="{{ s.step }}"
+               min="{{ s.min }}" max="{{ s.max }}" required>
+        <p class="muted small">{{ s.help }}</p>
+      </div>
+    {% endfor %}
+    <button class="btn" type="submit">Lagre</button>
+  </form>
+</section>
+<section class="pr-section" id="intensitet">
+  <h2>Hvor tungt hver funksjon er</h2>
+  <p class="muted small">Tallet er ekstra belastning per time utover vanlig arbeid: 1,0 = tungt, 0,5 = moderat tungt,
+    vanlig arbeid og natt = 0. Disse tallene kan foreløpig ikke endres her.</p>
+  <table class="rb-form-table">
+    <tr><th>Funksjon</th><th>Tidsrom</th><th>Intensitet</th></tr>
+    {% for row in intensity %}
+      <tr><td>{{ row.function_name }}</td><td>{{ row.start }}–{{ row.end }}</td><td>{{ row.intensity|string|replace(".", ",") }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+{% elif page == "avvik" %}
+<section class="pr-section" id="avvik">
+  <h2>Avvik og tiltak</h2>
+  <p class="small rb-help">Hva appen gjør når noe ikke går opp, og hva som varsles. Standardvalgene er de dere valgte i
+    gjennomgangen; et valg som er endret, er merket «endret her». Reglene nederst er faste – de beskytter mot feil og
+    vises bare så ingenting er skjult.</p>
+  <form method="post" action="/admin/regler/avvik">
+    {% for group in avvik.groups %}
+      <h3>{{ group.label }}</h3>
+      <div class="av-list">
+      {% for item in group["items"] %}
+        {% set r = item.rule %}
+        <fieldset class="av-rule {% if item.changed %}changed{% endif %}" id="{{ r.id }}">
+          <legend><span class="av-id">{{ r.id }}</span> {{ r.title }}
+            {% if item.changed %}<span class="badge edited">endret her</span>{% endif %}</legend>
+          {% if r.help %}<p class="muted small">{{ r.help }}</p>{% endif %}
+          {% if r.kind == "choice" %}
+            {% for key, label in item.choices %}
+              <label class="av-choice"><input type="radio" name="{{ r.id }}" value="{{ key }}"
+                {% if item.value == key %}checked{% endif %}> {{ label }}
+                {% if key == r.default %}<span class="muted small">(standard)</span>{% endif %}</label>
+            {% endfor %}
+          {% elif r.kind == "level" %}
+            <label class="av-inline">Vises som
+              <select name="{{ r.id }}">
+                {% for key, label in item.choices %}<option value="{{ key }}" {% if item.value == key %}selected{% endif %}>{{ label }}{% if key == r.default %} (standard){% endif %}</option>{% endfor %}
+              </select></label>
+          {% else %}
+            <label class="av-inline"><input type="number" name="{{ r.id }}" value="{{ item.value }}" min="{{ r.low }}"
+              max="{{ r.high }}" required style="width:5.5rem"> {{ r.unit }}
+              <span class="muted small">(standard {{ r.default }})</span></label>
+          {% endif %}
+        </fieldset>
+      {% endfor %}
+      </div>
+    {% endfor %}
+    <button class="btn" type="submit">Lagre avvik og tiltak</button>
+  </form>
+  <details class="av-fixed">
+    <summary>Faste regler ({{ avvik.fixed|length }}) – kan ikke endres</summary>
+    <div class="tablewrap"><table>
+      <tr><th style="width:40%">Når</th><th>Gjør appen alltid</th></tr>
+      {% for when, what in avvik.fixed %}<tr><td>{{ when }}</td><td>{{ what }}</td></tr>{% endfor %}
+    </table></div>
+  </details>
+</section>
+{% endif %}
+
+<script src="/static/clock.js?v={{ static_version }}"></script>
+<script>document.querySelectorAll("input.clock").forEach(function (i) { Clock.attach(i); });</script>
+
+{{ log_panel(log, "Logg – planregler") }}
+{% endblock %}

@@ -22,7 +22,7 @@ integrity stay fixed, but are listed on the page too, so nothing is hidden.
 | P3 | Weekly target vs. the swap and «steril doesn't rotate» | Structure first, target second (D110) | (a) structure first (today) · (b) target first: may move people out of continuing functions | **Yes** |
 | P4 | Someone can't work at the swap's other side (competency, fritak) | Stays where they were; light notice (D107) | notice level only: merknad / av | Notice level |
 | P5 | Someone on duty can't take Arbeidsbord and nothing else is short | Helps out in a zone they're qualified for | (a) zone (today) · (b) leave unplaced + notice | Yes |
-| P6 | Weekend or holiday | Only the lead function (DK/ansvarsvakt) is planned (D21) | (a) lead only (today) · (b) plan the whole day like a weekday | **Yes** |
+| ~~P6~~ | Weekend or holiday | *Removed in R31 (D145):* the Helg column of «Hvordan funksjonene bemannes» (Grunnbemanning) decides – all «etter behov» as standard, so only the ansvarsvakt is planned | – | – |
 | P7 | A demand function can't be covered | Left short + warning (alert if it is the lead function) | warning level per function | Levels |
 | P8 | Roster changes after a day is planned (new ukeplan) | Warns «lag forslag på nytt» | (a) warn (today) · (b) remake unpublished drafts automatically, warn on published days | **Yes** |
 

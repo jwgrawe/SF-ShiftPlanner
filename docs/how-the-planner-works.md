@@ -21,7 +21,7 @@ inside Python; D143–D144).
 doesn't cover, the optimiser picks a holder among the planned shifts (not
 Mellomvakt): someone qualified, who stays on the **same post in ren sone all
 shift without rotating** – Sterrad + poliklinikker/løspakk if possible
-(`functions.ansvar` = 1), else Arbeidsbord (= 2). An hour with nobody costs
+(Planregler → Ansvarsvakt: «helst her»), else Arbeidsbord («ellers her»). An hour with nobody costs
 150, so a holder is found whenever one can be.
 
 **Hard rules – a proposal never breaks them:**
@@ -31,7 +31,7 @@ shift without rotating** – Sterrad + poliklinikker/løspakk if possible
 | Competency | Only posts the person is qualified for (and not excluded by their title or a fritak) |
 | Lead codes | DK/DKK → Driftskoordinator, all shift |
 | «Etter behov» | Nobody is named on a post that is shared by the zone for their shift group |
-| Rotation (R29) | At a rotation point a person **stays**, **swaps uren ↔ Arbeidsbord**, or goes **to or from Arbeidsbord** (the pool: it supplies a post that grows and takes back someone from a post that shrinks). Nothing else: no moves inside uren sone, none between ren and steril |
+| Rotation (R29) | At a rotation point a person **stays**, **swaps uren ↔ Arbeidsbord**, or goes **to or from Arbeidsbord** (the pool: it supplies a post that grows and takes back someone from a post that shrinks). Nothing else: no moves inside uren sone, none between ren and steril. Which posts swap and which is the reserve are the posts' *roles* (D146: «bytter med reserven», «reserve», «blir hele vakten»), set under Planregler → Rullering |
 
 **The score – lower is better** (person-hours × weight, `evaluate.WEIGHTS`):
 

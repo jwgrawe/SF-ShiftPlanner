@@ -2,14 +2,13 @@
 
 Three kinds, all seeded from data/seed/ and then owned by the app (an edited
 row keeps its value when the seed changes):
-  rotation_swaps    who swaps with whom at the rotation point (D107)
+  rotation_roles    what each function does at the rotation point (D146)
   rotation_rules    the rotation point per shift category (D35)
   planner_settings  the weekly heavy-work numbers (D51/D106)
 Every change is logged under «Planregler».
 """
 from __future__ import annotations
 
-import re
 import sqlite3
 
 from . import applog, domain, importer, service
@@ -41,35 +40,16 @@ class Invalid(ValueError):
     pass
 
 
-def _side_label(conn: sqlite3.Connection, side: str) -> str:
-    zones = {r["zone_id"]: r["name"] for r in conn.execute("SELECT zone_id, name FROM zones")}
-    names = {r["function_id"]: r["name"] for r in conn.execute("SELECT function_id, name FROM functions")}
-    parts = []
-    for token in (t.strip() for t in side.split(";")):
-        if token.startswith("zone:"):
-            parts.append(f"hele {zones.get(token[5:], token[5:]).lower()}")
-        elif token:
-            parts.append(names.get(token, token))
-    return ", ".join(parts) or "–"
-
-
 def overview(conn: sqlite3.Connection) -> dict:
-    seed_ids = {r["swap_id"] for r in importer.read_csv("rotation_swaps.csv")}
-    swaps = []
-    for swap in service.rotation_swaps(conn, active_only=False):
-        tokens = {t.strip() for t in (swap["side_a"] + ";" + swap["side_b"]).split(";")}
-        swaps.append({**swap, "a_label": _side_label(conn, swap["side_a"]),
-                      "b_label": _side_label(conn, swap["side_b"]),
-                      "a_tokens": {t.strip() for t in swap["side_a"].split(";")},
-                      "b_tokens": {t.strip() for t in swap["side_b"].split(";")},
-                      "standard": swap["swap_id"] in seed_ids, "tokens": tokens})
+    roles = service.rotation_roles(conn)
+    edited = {r[0] for r in conn.execute("SELECT function_id FROM rotation_roles WHERE edited = 1")}
     zones = list(conn.execute(
         """SELECT z.zone_id, z.name FROM zones z WHERE EXISTS (SELECT 1 FROM functions f
            WHERE f.zone_id = z.zone_id AND f.active = 'yes' AND f.staffing_mode <> 'adhoc')
            ORDER BY z.sort_order"""))
-    functions = list(conn.execute(
-        "SELECT function_id, name, zone_id FROM functions WHERE active = 'yes' "
-        "AND staffing_mode <> 'adhoc' ORDER BY sort_order"))
+    functions = [{**dict(r), "role": roles.get(r["function_id"], "blir"), "edited": r["function_id"] in edited}
+                 for r in conn.execute("SELECT function_id, name, zone_id, lead_codes FROM functions "
+                                       "WHERE active = 'yes' AND staffing_mode <> 'adhoc' ORDER BY sort_order")]
     settings = []
     values = {r["key"]: r for r in conn.execute("SELECT * FROM planner_settings")}
     for key, (label, help_text, kind, low, high) in SETTINGS.items():
@@ -89,73 +69,84 @@ def overview(conn: sqlite3.Connection) -> dict:
     intensity = list(conn.execute(
         """SELECT i.*, f.name AS function_name FROM function_intensity i
            JOIN functions f ON f.function_id = i.function_id ORDER BY f.sort_order, i.start"""))
-    return {"swaps": swaps, "zones": zones, "functions": functions, "settings": settings,
+    return {"zones": zones, "functions": functions, "roles": service.ROTATION_ROLES, "settings": settings,
             "rotation": rotation, "intensity": intensity}
 
 
-def _side(conn: sqlite3.Connection, tokens: list[str], label: str) -> str:
-    valid = {f"zone:{r[0]}" for r in conn.execute("SELECT zone_id FROM zones")}
-    valid |= {r[0] for r in conn.execute("SELECT function_id FROM functions WHERE active = 'yes'")}
-    chosen = [t for t in dict.fromkeys(tokens) if t in valid]
-    # A whole zone already covers its functions.
-    zones = {t[5:] for t in chosen if t.startswith("zone:")}
-    zone_of = {r[0]: r[1] for r in conn.execute("SELECT function_id, zone_id FROM functions")}
-    chosen = [t for t in chosen if t.startswith("zone:") or zone_of.get(t) not in zones]
-    if not chosen:
-        raise Invalid(f"Velg minst én funksjon eller sone på {label}.")
-    return ";".join(chosen)
-
-
-def save_swap(conn: sqlite3.Connection, form) -> str:
-    name = (form.get("name") or "").strip()[:80]
-    if not name:
-        raise Invalid("Regelen må ha et navn.")
-    side_a = _side(conn, form.getlist("side_a"), "side A")
-    side_b = _side(conn, form.getlist("side_b"), "side B")
-    if service.expand_side(conn, side_a) & service.expand_side(conn, side_b):
-        raise Invalid("Samme funksjon kan ikke stå på begge sider.")
-    active = 1 if form.get("active") else 0
-    notes = (form.get("notes") or "").strip()[:300]
-    swap_id = (form.get("swap_id") or "").strip()
+def save_roles(conn: sqlite3.Connection, form) -> str:
+    """Form fields role_<function> = roterer | reserve | blir."""
+    current = service.rotation_roles(conn)
+    names = {r[0]: r[1] for r in conn.execute("SELECT function_id, name FROM functions")}
+    wanted = {f: form.get(f"role_{f}", role) for f, role in current.items()}
+    if any(r not in service.ROTATION_ROLES for r in wanted.values()):
+        raise Invalid("Ukjent valg – last siden på nytt.")
+    reserves = [f for f, r in wanted.items() if r == "reserve"]
+    if len(reserves) > 1:
+        raise Invalid("Bare én funksjon kan være reserve.")
+    if any(r == "roterer" for r in wanted.values()) and not reserves:
+        raise Invalid("Noen skal bytte, men ingen funksjon er reserve – velg én.")
+    changed = []
     with conn:
-        if swap_id:
-            before = conn.execute("SELECT * FROM rotation_swaps WHERE swap_id = ?", (swap_id,)).fetchone()
-            if before is None:
-                raise Invalid("Fant ikke regelen.")
-            conn.execute("UPDATE rotation_swaps SET name = ?, side_a = ?, side_b = ?, active = ?, "
-                         "notes = ?, edited = 1 WHERE swap_id = ?",
-                         (name, side_a, side_b, active, notes, swap_id))
-            changes = []
-            if (before["side_a"], before["side_b"]) != (side_a, side_b):
-                changes.append(f"{_side_label(conn, side_a)} → {_side_label(conn, side_b)}")
-            if before["active"] != active:
-                changes.append("slått på" if active else "slått av")
-            text = f"Bytteregel «{name}» endret" + (f": {', '.join(changes)}." if changes else ".")
-        else:
-            base = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or "regel"
-            swap_id, n = base, 2
-            while conn.execute("SELECT 1 FROM rotation_swaps WHERE swap_id = ?", (swap_id,)).fetchone():
-                swap_id, n = f"{base}_{n}", n + 1
-            conn.execute("INSERT INTO rotation_swaps (swap_id, name, side_a, side_b, active, notes, "
-                         "edited) VALUES (?, ?, ?, ?, ?, ?, 1)",
-                         (swap_id, name, side_a, side_b, active, notes))
-            text = (f"Bytteregel «{name}» lagt til: {_side_label(conn, side_a)} → "
-                    f"{_side_label(conn, side_b)}{'' if active else ' (av)'}.")
-        applog.log(conn, "regler", text)
-    return text
+        for f, role in wanted.items():
+            if role == current[f]:
+                continue
+            conn.execute("INSERT INTO rotation_roles (function_id, role, edited) VALUES (?, ?, 1) "
+                         "ON CONFLICT(function_id) DO UPDATE SET role = excluded.role, edited = 1", (f, role))
+            changed.append(f"{names.get(f, f)}: {service.ROTATION_ROLES[role].lower()}")
+        if changed:
+            applog.log(conn, "regler", "Rullering endret: " + "; ".join(changed) + ".")
+    return "Lagret: " + "; ".join(changed) + "." if changed else "Ingen endringer."
 
 
-def delete_swap(conn: sqlite3.Connection, swap_id: str) -> str:
-    if swap_id in {r["swap_id"] for r in importer.read_csv("rotation_swaps.csv")}:
-        raise Invalid("Standardregler kan ikke fjernes – slå dem av i stedet.")
+ANSVAR_RANKS = {"1": "Helst her", "2": "Ellers her", "": "–"}
+
+
+def ansvar_model(conn: sqlite3.Connection) -> dict:
+    posts = service.ansvar_posts(conn)
+    groups = service.ansvar_groups(conn)
+    ren = conn.execute("SELECT zone_id FROM functions WHERE COALESCE(lead_codes, '') <> '' LIMIT 1").fetchone()
+    candidates = [{"function_id": r["function_id"], "name": r["name"], "rank": str(posts.get(r["function_id"], ""))}
+                  for r in conn.execute("SELECT function_id, name FROM functions WHERE active = 'yes' AND zone_id = ? "
+                                        "AND COALESCE(lead_codes, '') = '' AND staffing_mode <> 'adhoc' ORDER BY sort_order",
+                                        (ren[0] if ren else "ren",))]
+    return {"posts": candidates, "ranks": ANSVAR_RANKS,
+            "groups": [{"category": c, "label": CATEGORY_LABELS.get(c, c), "on": c in groups}
+                       for c in service.SHIFT_CATEGORY_ORDER]}
+
+
+def save_ansvar(conn: sqlite3.Connection, form) -> str:
+    """Where a holder who isn't the DK stands, and who may hold it (D147)."""
+    model = ansvar_model(conn)
+    posts = []
+    for p in model["posts"]:
+        rank = form.get(f"post_{p['function_id']}", p["rank"])
+        if rank not in ANSVAR_RANKS:
+            raise Invalid("Ukjent valg – last siden på nytt.")
+        if rank:
+            posts.append((p["function_id"], rank))
+    if not posts:
+        raise Invalid("Velg minst én funksjon ansvarsvakten kan stå på.")
+    if not any(rank == "1" for _, rank in posts):
+        raise Invalid("Velg hvor ansvarsvakten helst skal stå.")
+    groups = [g["category"] for g in model["groups"] if form.get(f"group_{g['category']}")]
+    if not groups:
+        raise Invalid("Minst én vaktgruppe må kunne ha ansvarsvakten.")
+    new_posts = ",".join(f"{f}={rank}" for f, rank in sorted(posts, key=lambda x: x[1]))
+    new_groups = ",".join(groups)
+    changed = []
     with conn:
-        row = conn.execute("SELECT name FROM rotation_swaps WHERE swap_id = ?", (swap_id,)).fetchone()
-        if row is None:
-            raise Invalid("Fant ikke regelen.")
-        conn.execute("DELETE FROM rotation_swaps WHERE swap_id = ?", (swap_id,))
-        text = f"Bytteregel «{row['name']}» fjernet."
-        applog.log(conn, "regler", text)
-    return text
+        for key, value, text in (("ansvar_posts", new_posts, "hvor ansvarsvakten står"),
+                                 ("ansvar_groups", new_groups, "hvem som kan ha ansvarsvakten")):
+            if service.rule_setting(conn, key) != value:
+                conn.execute("INSERT INTO rule_settings (key, value, edited) VALUES (?, ?, 1) "
+                             "ON CONFLICT(key) DO UPDATE SET value = excluded.value, edited = 1", (key, value))
+                changed.append(text)
+        if changed:
+            names = {r[0]: r[1] for r in conn.execute("SELECT function_id, name FROM functions")}
+            detail = "; ".join(f"{names.get(f, f)} ({ANSVAR_RANKS[r].lower()})" for f, r in posts)
+            who = ", ".join(CATEGORY_LABELS.get(c, c) for c in groups)
+            applog.log(conn, "regler", f"Ansvarsvakt endret: står på {detail}; kan holdes av {who}.")
+    return "Lagret: " + " og ".join(changed) + "." if changed else "Ingen endringer."
 
 
 def save_rotation(conn: sqlite3.Connection, form) -> str:
@@ -212,11 +203,9 @@ def reset(conn: sqlite3.Connection) -> str:
     with conn:
         conn.execute("UPDATE rotation_rules SET edited = 0")
         conn.execute("UPDATE planner_settings SET edited = 0")
-        seed_ids = {r["swap_id"] for r in importer.read_csv("rotation_swaps.csv")}
-        conn.execute("UPDATE rotation_swaps SET edited = 0")
-        for (swap_id,) in conn.execute("SELECT swap_id FROM rotation_swaps").fetchall():
-            if swap_id not in seed_ids:
-                conn.execute("DELETE FROM rotation_swaps WHERE swap_id = ?", (swap_id,))
+        conn.execute("UPDATE rotation_roles SET edited = 0")
+        conn.execute("UPDATE rule_settings SET edited = 0")
+        conn.execute("DELETE FROM rotation_roles")
         importer.seed_rules(conn)
         from .contingency import reset as reset_contingency
         reset_contingency(conn)

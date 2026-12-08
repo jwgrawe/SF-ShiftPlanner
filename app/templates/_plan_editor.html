@@ -72,6 +72,14 @@
   {% endif %}
 
   <aside class="pe-side">
+    <section class="pg-box pe-why" id="pe-why" hidden></section>
+    {% if summary %}
+    <section class="pg-box pe-summary"><h2>Planen</h2>
+      <ul>{% for p in summary.parts %}<li class="{{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}">
+        {% if p.family %}<a href="/admin/regler#familie-{{ p.family }}" title="Se regel {{ p.family }} under Planregler">{{ p.text }}</a>{% else %}{{ p.text }}{% endif %}</li>{% endfor %}</ul>
+      {% for t in summary.hard %}<p class="pe-gap">{{ t }}</p>{% endfor %}
+    </section>
+    {% endif %}
     {% set gaps = checks|selectattr('kind', 'equalto', 'ansvar_gap')|list %}
     {% if g.ansvar or gaps %}
     <section class="pg-box pg-ansvarbox"><h2>Ansvarsvakt</h2>

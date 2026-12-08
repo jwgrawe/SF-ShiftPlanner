@@ -55,7 +55,7 @@ def rotation_misses(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
                     people.get(e, e))
                 break
     return [{"level": "info", "kind": "no_rotation", "date": plan_date,
-             "text": f"Rullerer ikke kl. {at} ({swap_name}): {', '.join(sorted(who))} – {reason}."}
+             "text": f"Rullerer ikke kl. {at}: {', '.join(sorted(who))} – {reason}."}
             for (at, swap_name, reason), who in sorted(grouped.items())]
 
 
@@ -232,7 +232,7 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
                                  f"{', '.join(sorted(moved))} – lag forslag på nytt."})
 
     # On duty without a placement for some or all of the shift (weekdays, or
-    # weekends when they are planned in full – D21, P6).
+    # weekends when something is named on them – D21, D145).
     planned = service.planned_categories(conn, plan_date)     # not night/weekend (R26)
     if planned:
         covered: dict[str, list[tuple[dt.datetime, dt.datetime]]] = {}

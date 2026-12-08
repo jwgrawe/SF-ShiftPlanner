@@ -31,28 +31,47 @@ SHIFT_CATEGORY_LABELS = {
 }
 
 
-def shift_group_modes(conn: sqlite3.Connection) -> dict[str, str]:
-    """category -> 'planlegg' | 'kun_ansvarsvakt' (D131)."""
-    return {r["category"]: r["mode"] for r in conn.execute("SELECT category, mode FROM shift_group_modes")}
-
-
 def function_modes(conn: sqlite3.Connection) -> dict[tuple[str, str], str]:
-    """(function_id, category) -> 'etter_behov' for functions nobody is named
-    to in that shift group (D131)."""
+    """(function_id, shift group) -> 'etter_behov' | 'navngitt' – how each
+    function is staffed in each shift group (D131, D145). No row = named."""
     return {(r["function_id"], r["category"]): r["mode"] for r in conn.execute(
         "SELECT function_id, category, mode FROM function_modes")}
 
 
+# The columns of «Hvordan bemannes funksjonene» (D145). Weekends use the
+# Helg column for everyone on duty, whatever their shift code's group.
+MODE_GROUPS = ("tidligvakt", "mellomvakt", "senvakt", "nattevakt", "helgevakt")
+GRID_ROLES = ("demand", "rest", "remainder", "adhoc_zone")
+
+
+def grid_functions(conn: sqlite3.Connection) -> list:
+    """The functions in that grid: active, not the ad hoc placement, not a
+    lead-code function (the Driftskoordinator follows the DK code)."""
+    return list(conn.execute(
+        f"SELECT * FROM functions WHERE active = 'yes' AND staffing_mode IN ({','.join('?' * len(GRID_ROLES))}) "
+        "AND COALESCE(lead_codes, '') = '' ORDER BY sort_order", GRID_ROLES))
+
+
+def mode_group(category: str, date: dt.date) -> str:
+    """The grid column that decides for a shift group on this date."""
+    return "helgevakt" if domain.day_kind(date) != "weekday" else category
+
+
+def etter_behov(conn: sqlite3.Connection, date: dt.date) -> set[tuple[str, str]]:
+    """(function_id, shift group) pairs where nobody is named that day: the
+    work is shared by those in the zone («fordeles etter behov»)."""
+    modes = function_modes(conn)
+    return {(f["function_id"], c) for f in grid_functions(conn) for c in SHIFT_CATEGORY_ORDER
+            if modes.get((f["function_id"], mode_group(c, date))) == "etter_behov"}
+
+
 def planned_categories(conn: sqlite3.Connection, date: dt.date) -> set[str]:
-    """Shift groups whose people get functions that day: not those marked
-    «kun ansvarsvakt», and on weekends none unless chosen (P6)."""
-    from app import contingency
-    modes = shift_group_modes(conn)
-    planned = {c for c in SHIFT_CATEGORY_ORDER if modes.get(c, "planlegg") == "planlegg"}
-    if domain.day_kind(date) != "weekday":
-        # P6 «full»: the weekend like a weekday, helgevakt included.
-        return planned | {"helgevakt"} if contingency.value(conn, "P6") == "full" else set()
-    return planned
+    """Shift groups whose people get functions that day: those where at least
+    one function is named. A group where every function is «etter behov»
+    (nights, weekends as standard) only gets the ansvarsvakt (R26, D145)."""
+    shared = etter_behov(conn, date)
+    ids = [f["function_id"] for f in grid_functions(conn)]
+    return {c for c in SHIFT_CATEGORY_ORDER if any((f, c) not in shared for f in ids)}
 
 
 def unplaced_crew(conn: sqlite3.Connection, date: dt.date) -> list[dict]:
@@ -81,27 +100,54 @@ def rotation_times(conn: sqlite3.Connection) -> dict[str, dt.time | None]:
     }
 
 
-def expand_side(conn: sqlite3.Connection, side: str) -> set[str]:
-    """«zone:uren;ren_arbeidsbord» -> the active function ids it names."""
-    functions: set[str] = set()
-    for token in (t.strip() for t in (side or "").split(";")):
-        if token.startswith("zone:"):
-            functions |= {r[0] for r in conn.execute(
-                "SELECT function_id FROM functions WHERE zone_id = ? AND active = 'yes'",
-                (token[5:],))}
-        elif token:
-            functions |= {r[0] for r in conn.execute(
-                "SELECT function_id FROM functions WHERE function_id = ? AND active = 'yes'",
-                (token,))}
-    return functions
+# What a function does at the rotation point (R31, D146). The planner's
+# rotation rule follows from these three words: those on a «roterer» post go
+# to the reserve, the reserve's people take their place and also fill posts
+# that need more people after the rotation, and everyone else stays.
+ROTATION_ROLES = {
+    "roterer": "Bytter med reserven",
+    "reserve": "Reserve",
+    "blir": "Blir hele vakten",
+}
 
 
-def rotation_swaps(conn: sqlite3.Connection, active_only: bool = True) -> list[dict]:
-    """Who swaps with whom at the rotation point (D107): side A's people
-    move to side B, and side B's people are first in line for side A."""
-    rows = conn.execute("SELECT * FROM rotation_swaps ORDER BY rowid")
-    return [{**dict(r), "a": expand_side(conn, r["side_a"]), "b": expand_side(conn, r["side_b"])}
-            for r in rows if r["active"] or not active_only]
+def rotation_roles(conn: sqlite3.Connection) -> dict[str, str]:
+    """function_id -> roterer | reserve | blir, for every active function
+    (no row = blir)."""
+    roles = {r[0]: r[1] for r in conn.execute("SELECT function_id, role FROM rotation_roles")}
+    return {r[0]: roles.get(r[0], "blir") for r in conn.execute(
+        "SELECT function_id FROM functions WHERE active = 'yes' AND staffing_mode <> 'adhoc'")}
+
+
+def rule_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
+    row = conn.execute("SELECT value FROM rule_settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def ansvar_posts(conn: sqlite3.Connection) -> dict[str, int]:
+    """Where a holder who isn't the DK stands (D147): post -> 1 (preferred) or 2."""
+    active = {r[0] for r in conn.execute("SELECT function_id FROM functions WHERE active = 'yes'")}
+    out = {}
+    for part in rule_setting(conn, "ansvar_posts").split(","):
+        post, _, rank = part.strip().partition("=")
+        if post in active and rank.strip() in ("1", "2"):
+            out[post] = int(rank)
+    return out
+
+
+def ansvar_groups(conn: sqlite3.Connection) -> set[str]:
+    """The shift groups that may hold the ansvarsvakt (R26: not Mellomvakt)."""
+    value = rule_setting(conn, "ansvar_groups", "tidligvakt,senvakt,nattevakt,helgevakt")
+    return {c.strip() for c in value.split(",") if c.strip()}
+
+
+def rotation_swaps(conn: sqlite3.Connection) -> list[dict]:
+    """The rotation as one swap (the step-by-step planner and the rotation
+    notice think in swaps): «roterer» posts on side A, the reserve on side B."""
+    roles = rotation_roles(conn)
+    a = {f for f, r in roles.items() if r == "roterer"}
+    b = {f for f, r in roles.items() if r == "reserve"}
+    return [{"swap_id": "roller", "name": "Rullering", "a": a, "b": b}] if a and b else []
 
 
 def heavy_function_ids(conn: sqlite3.Connection) -> set[str]:

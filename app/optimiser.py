@@ -232,11 +232,10 @@ def solve(problem: DayProblem) -> dict | None:
     # shifts holds it – and stays in ren sone all shift, on the same post, without
     # rotating: Sterrad + poliklinikker/løspakk if possible (ansvar = 1), else
     # Arbeidsbord (2). Mellomvakt never holds it (D131).
-    from app import ansvar as ansvar_mod
     holder = {}
     if problem.ansvar_posts and problem.ansvar_slots:
         for person in problem.people.values():
-            if person.id not in problem.ansvar_people or person.category in ansvar_mod.NEVER or person.lead:
+            if person.id not in problem.ansvar_people or person.lead:
                 continue
             hs = sorted(problem.halves_of(person.id), key=lambda h: h.start)
             if not hs or any(not any((h.key, f) in x for f in problem.ansvar_posts) for h in hs

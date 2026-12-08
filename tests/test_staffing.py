@@ -1,6 +1,7 @@
 """Administrasjon → Grunnbemanning (R26, D132, D137): the numbers per hour
 and the modes are the app's – edited values survive the seed, wrong input is
 refused; the table shows every function, zone by zone."""
+import datetime as dt
 import shutil
 import sys
 import tempfile
@@ -98,17 +99,28 @@ class StaffingTest(unittest.TestCase):
                 staffing.save_numbers(self.conn, [change])
 
     def test_modes_are_saved_and_survive_the_seed(self):
-        staffing.save_group_modes(self.conn, {"mode_nattevakt": "planlegg"})
-        staffing.save_function_modes(self.conn, {"eb_ren_kontrollsone_mellomvakt": "1",
-                                                 "eb_uren_manuell_rengjoring_tidligvakt": "1"})
+        staffing.save_function_modes(self.conn, {"mode_ren_kontrollsone_nattevakt": "navngitt",
+                                                 "mode_ren_kontrollsone_mellomvakt": "etter_behov",
+                                                 "mode_uren_gangen_tidligvakt": "navngitt"})
         with self.conn:
             importer.seed_rules(self.conn)
-        self.assertEqual(service.shift_group_modes(self.conn)["nattevakt"], "planlegg")
         modes = service.function_modes(self.conn)
+        self.assertEqual(modes[("ren_kontrollsone", "nattevakt")], "navngitt")
         self.assertEqual(modes[("ren_kontrollsone", "mellomvakt")], "etter_behov")
-        self.assertEqual(modes[("uren_gangen", "tidligvakt")], "navngitt")   # unticked → named
+        self.assertEqual(modes[("uren_gangen", "tidligvakt")], "navngitt")
+        self.assertEqual(modes[("uren_gangen", "nattevakt")], "etter_behov")     # untouched: the seed
         with self.assertRaises(staffing.Invalid):
-            staffing.save_group_modes(self.conn, {"mode_senvakt": "tull"})
+            staffing.save_function_modes(self.conn, {"mode_ren_kontrollsone_senvakt": "tull"})
+
+    def test_a_group_is_planned_when_something_is_named_in_it(self):
+        monday, saturday = dt.date(2026, 11, 23), dt.date(2026, 11, 21)
+        self.assertNotIn("nattevakt", service.planned_categories(self.conn, monday))
+        self.assertEqual(service.planned_categories(self.conn, saturday), set())
+        staffing.save_function_modes(self.conn, {"mode_ren_kontrollsone_nattevakt": "navngitt",
+                                                 "mode_ren_arbeidsbord_helgevakt": "navngitt"})
+        self.assertIn("nattevakt", service.planned_categories(self.conn, monday))
+        self.assertIn("helgevakt", service.planned_categories(self.conn, saturday))
+        self.assertIn(("ren_kontrollsone", "helgevakt"), service.etter_behov(self.conn, saturday))
 
 
 if __name__ == "__main__":

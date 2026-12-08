@@ -35,6 +35,10 @@ from dataclasses import dataclass, field
 
 from app.problem import DayProblem
 
+# The hard rules' names, as they appear in Evaluation.hard (the rule
+# catalogue, app.rulebook, has an entry for each).
+HARD_CHECKS = ("competency", "lead", "etter_behov", "move")
+
 WEIGHTS = {
     "short": 100.0,       # per person-hour missing
     "zone_short": 100.0,

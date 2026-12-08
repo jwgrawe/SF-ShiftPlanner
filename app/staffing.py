@@ -14,9 +14,19 @@ from collections import Counter
 from app import applog, domain, service
 
 KEY_SEP = "|"
-GROUP_MODES = {"planlegg": "Planlegg funksjonene",
-               "kun_ansvarsvakt": "Bare ansvarsvakten – resten fordeles etter behov"}
-NAMED_GROUPS = ("tidligvakt", "mellomvakt", "senvakt")   # where functions can be «etter behov»
+# A function's role decides who it gets when it is named (D145); the grid
+# decides, per shift group, whether anyone is named at all.
+ROLE_LABELS = {
+    "demand": "Antallet i tabellen under",
+    "rest": "Alle i avdelingen som ikke trengs andre steder",
+    "remainder": "De i sonen som ikke trengs andre steder",
+    "adhoc_zone": "Antallet for sonen – de fordeler arbeidet selv",
+}
+MODE_LABELS = {"navngitt": "Navngis", "etter_behov": "Etter behov"}
+
+
+GROUP_HEADINGS = {"tidligvakt": "Dagvakt", "mellomvakt": "Mellomvakt", "senvakt": "Aftenvakt",
+                  "nattevakt": "Natt", "helgevakt": "Helg"}
 
 
 class Invalid(ValueError):
@@ -174,13 +184,13 @@ def model(conn: sqlite3.Connection) -> dict:
                 out.append(dict(row, kind="fn"))
         sections.append({"zone_id": zid, "name": zone["name"], "rows": out})
 
-    groups = service.shift_group_modes(conn)
     fmodes = service.function_modes(conn)
-    functions = [dict(r) for r in conn.execute(
-        "SELECT function_id, name, zone_id FROM functions WHERE active = 'yes' AND staffing_mode = 'demand' "
-        "AND COALESCE(lead_codes, '') = '' ORDER BY sort_order")]
-    for f in functions:
-        f["etter_behov"] = {c: fmodes.get((f["function_id"], c)) == "etter_behov" for c in NAMED_GROUPS}
+    functions = []
+    for r in service.grid_functions(conn):
+        functions.append({"function_id": r["function_id"], "name": r["name"], "zone_id": r["zone_id"],
+                          "role": ROLE_LABELS.get(r["staffing_mode"], ""),
+                          "modes": {c: fmodes.get((r["function_id"], c), "navngitt") for c in service.MODE_GROUPS}})
+    night_unused = all(f["modes"]["nattevakt"] == "etter_behov" for f in functions)
     cols = columns(conn)
     return {
         "worktables": [dict(r) for r in conn.execute("SELECT * FROM worktables ORDER BY sort_order, name")],
@@ -190,12 +200,10 @@ def model(conn: sqlite3.Connection) -> dict:
         # where a vertical rule goes: a shift group starts (strong) or its part after the rotation (light)
         "edges": {**{sub["first"]: "bm-sedge" for g in cols["groups"] for sub in g["subs"][1:]},
                   **{g["first"]: "bm-gedge" for g in cols["groups"][1:]}},
-        "night_unused": groups.get("nattevakt", "planlegg") == "kun_ansvarsvakt",
-        "groups": [{"category": c, "label": service.SHIFT_CATEGORY_LABELS[c],
-                    "mode": groups.get(c, "planlegg")} for c in service.SHIFT_CATEGORY_ORDER],
-        "group_modes": GROUP_MODES,
+        "night_unused": night_unused,
         "functions": functions,
-        "named_groups": [(c, service.SHIFT_CATEGORY_LABELS[c]) for c in NAMED_GROUPS],
+        "mode_groups": [(c, GROUP_HEADINGS[c]) for c in service.MODE_GROUPS],
+        "mode_labels": MODE_LABELS,
     }
 
 
@@ -242,45 +250,22 @@ def save_numbers(conn: sqlite3.Connection, changes: list[dict]) -> str:
             "som allerede er planlagt." if n else "Ingen endringer å lagre.")
 
 
-def save_group_modes(conn: sqlite3.Connection, form) -> str:
-    current = service.shift_group_modes(conn)
-    changed = []
-    with conn:
-        for c in service.SHIFT_CATEGORY_ORDER:
-            mode = form.get(f"mode_{c}")
-            if mode is None or mode == current.get(c, "planlegg"):
-                continue
-            if mode not in GROUP_MODES:
-                raise Invalid("Ukjent valg.")
-            conn.execute("INSERT INTO shift_group_modes (category, mode, edited) VALUES (?, ?, 1) "
-                         "ON CONFLICT(category) DO UPDATE SET mode = excluded.mode, edited = 1", (c, mode))
-            changed.append(f"{service.SHIFT_CATEGORY_LABELS[c]}: {GROUP_MODES[mode].lower()}")
-        for line in changed:
-            applog.log(conn, "regler", f"Vaktgruppe – {line}.")
-    return "Lagret: " + "; ".join(changed) + "." if changed else "Ingen endringer å lagre."
-
-
 def save_function_modes(conn: sqlite3.Connection, form) -> str:
-    fmodes = service.function_modes(conn)
-    names = {r[0]: r[1] for r in conn.execute("SELECT function_id, name FROM functions")}
+    """The grid: form fields mode_<function>_<group> = navngitt | etter_behov."""
     changed = []
     with conn:
         for f in model(conn)["functions"]:
-            for c in NAMED_GROUPS:
-                want = bool(form.get(f"eb_{f['function_id']}_{c}"))
-                have = fmodes.get((f["function_id"], c)) == "etter_behov"
-                if want == have:
+            for c in service.MODE_GROUPS:
+                want = form.get(f"mode_{f['function_id']}_{c}")
+                if want is None or want == f["modes"][c]:
                     continue
-                if want:
-                    conn.execute("INSERT INTO function_modes (function_id, category, mode, edited) "
-                                 "VALUES (?, ?, 'etter_behov', 1) ON CONFLICT(function_id, category) "
-                                 "DO UPDATE SET mode = 'etter_behov', edited = 1", (f["function_id"], c))
-                else:
-                    conn.execute("INSERT INTO function_modes (function_id, category, mode, edited) "
-                                 "VALUES (?, ?, 'navngitt', 1) ON CONFLICT(function_id, category) "
-                                 "DO UPDATE SET mode = 'navngitt', edited = 1", (f["function_id"], c))
-                changed.append(f"{names.get(f['function_id'])} på {service.SHIFT_CATEGORY_LABELS[c].lower()}: "
-                               + ("fordeles etter behov" if want else "fordeles spesifikt"))
+                if want not in MODE_LABELS:
+                    raise Invalid("Ukjent valg – last siden på nytt.")
+                conn.execute("INSERT INTO function_modes (function_id, category, mode, edited) VALUES (?, ?, ?, 1) "
+                             "ON CONFLICT(function_id, category) DO UPDATE SET mode = excluded.mode, edited = 1",
+                             (f["function_id"], c, want))
+                changed.append(f"{f['name']}, {GROUP_HEADINGS[c].lower()}: "
+                               + ("navngis" if want == "navngitt" else "fordeles etter behov"))
         for line in changed:
             applog.log(conn, "regler", f"Grunnbemanning – {line}.")
     return "Lagret: " + "; ".join(changed) + "." if changed else "Ingen endringer å lagre."
@@ -291,7 +276,6 @@ def reset(conn: sqlite3.Connection) -> str:
     from app import importer
     with conn:
         conn.execute("UPDATE staffing_demand SET edited = 0")
-        conn.execute("UPDATE shift_group_modes SET edited = 0")
         conn.execute("UPDATE function_modes SET edited = 0")
         conn.execute("UPDATE worktables SET edited = 0")
         importer.seed_staffing(conn)

@@ -90,13 +90,13 @@ class SwapTest(Base):
 
     def test_without_the_rule_nobody_is_forced_across(self):
         with self.conn:
-            self.conn.execute("UPDATE rotation_swaps SET active = 0")
+            self.conn.execute("UPDATE rotation_roles SET role = 'blir'")
         planner.suggest_day(self.conn, DAY)
         self.assertEqual([f for f in checks.day_checks(self.conn, DAY) if f["kind"] == "no_rotation"], [])
 
     def test_kontrollsone_rotation_is_a_switch(self):
         with self.conn:
-            self.conn.execute("UPDATE rotation_swaps SET active = 1 WHERE swap_id = 'kontrollsone_arbeidsbord'")
+            self.conn.execute("UPDATE rotation_roles SET role = 'roterer' WHERE function_id = 'ren_kontrollsone'")
         planner.suggest_day(self.conn, DAY)
         per, _ = self.blocks()
         before = [e for e, b in per.items() if b["07:00"] == "ren_kontrollsone"]
@@ -108,13 +108,13 @@ class SwapTest(Base):
 
     def test_seed_reload_keeps_an_edited_rule(self):
         with self.conn:
-            self.conn.execute("UPDATE rotation_swaps SET active = 1, edited = 1 "
-                              "WHERE swap_id = 'kontrollsone_arbeidsbord'")
+            self.conn.execute("UPDATE rotation_roles SET role = 'roterer', edited = 1 "
+                              "WHERE function_id = 'ren_kontrollsone'")
             self.conn.execute("UPDATE rotation_rules SET rotation_time = '11:30', edited = 1 "
                               "WHERE category = 'tidligvakt'")
             importer.seed_rules(self.conn)
-        self.assertEqual(self.conn.execute("SELECT active FROM rotation_swaps WHERE swap_id = "
-                                           "'kontrollsone_arbeidsbord'").fetchone()[0], 1)
+        self.assertEqual(self.conn.execute("SELECT role FROM rotation_roles WHERE function_id = "
+                                           "'ren_kontrollsone'").fetchone()[0], "roterer")
         self.assertEqual(self.conn.execute("SELECT rotation_time FROM rotation_rules WHERE category = "
                                            "'tidligvakt'").fetchone()[0], "11:30")
 
@@ -307,7 +307,7 @@ class ContingencyTest(Base):
         self.assertIn("shortfall", kinds)
         self.assertNotIn("heavy_cap", kinds)
 
-    def test_p6_full_plans_the_weekend_like_a_weekday(self):
+    def test_naming_something_in_the_helg_column_plans_the_weekend(self):
         saturday = dt.date(2026, 11, 21)
         with self.conn:
             self.conn.execute("INSERT INTO plan_days (plan_date, status) VALUES (?, 'draft')", (saturday.isoformat(),))
@@ -318,7 +318,9 @@ class ContingencyTest(Base):
         count = lambda: self.conn.execute("SELECT COUNT(DISTINCT employee_id) FROM assignments WHERE plan_date = ?",
                                           (saturday.isoformat(),)).fetchone()[0]
         self.assertEqual(count(), 0)                               # only the ansvarsvakt (R26)
-        self.set(P6="full")
+        with self.conn:
+            self.conn.execute("UPDATE function_modes SET mode = 'navngitt', edited = 1 "
+                              "WHERE category = 'helgevakt' AND function_id = 'ren_arbeidsbord'")
         planner.suggest_day(self.conn, saturday)
         self.assertEqual(count(), 5)
 
@@ -344,29 +346,22 @@ class RulesPageTest(Base):
                 items.append((key, v))
         return FormData(items)
 
-    def test_a_new_swap_rule_is_validated_and_logged(self):
-        from app import rules
+    def test_rotation_roles_are_validated_and_logged(self):
+        from app import rules, service
+        with self.assertRaises(rules.Invalid):                       # two reserves
+            rules.save_roles(self.conn, self.form(role_ren_sterrad="reserve"))
+        with self.assertRaises(rules.Invalid):                       # someone swaps, nobody to swap with
+            rules.save_roles(self.conn, self.form(role_ren_arbeidsbord="blir"))
         with self.assertRaises(rules.Invalid):
-            rules.save_swap(self.conn, self.form(name="X", side_a="ren_kontrollsone", side_b="ren_kontrollsone"))
-        with self.assertRaises(rules.Invalid):
-            rules.save_swap(self.conn, self.form(name="X", side_a="zone:uren"))
-        text = rules.save_swap(self.conn, self.form(name="Kontrollsone ↔ Sterrad", side_a="ren_kontrollsone",
-                                                    side_b="ren_sterrad", active="1"))
-        self.assertIn("lagt til", text)
-        row = self.conn.execute("SELECT * FROM rotation_swaps WHERE name = 'Kontrollsone ↔ Sterrad'").fetchone()
-        self.assertEqual((row["side_a"], row["side_b"], row["active"]), ("ren_kontrollsone", "ren_sterrad", 1))
-        with self.assertRaises(rules.Invalid):                       # standard rules: switch off instead
-            rules.delete_swap(self.conn, "uren_arbeidsbord")
-        rules.delete_swap(self.conn, row["swap_id"])
-        self.assertTrue(any("Bytteregel" in r[0] for r in self.conn.execute(
+            rules.save_roles(self.conn, self.form(role_ren_sterrad="tull"))
+        text = rules.save_roles(self.conn, self.form(role_ren_kontrollsone="roterer"))
+        self.assertIn("Kontrollsone: bytter med reserven", text)
+        self.assertEqual(service.rotation_roles(self.conn)["ren_kontrollsone"], "roterer")
+        self.assertIn("ren_kontrollsone", service.rotation_swaps(self.conn)[0]["a"])
+        self.assertTrue(any("Rullering endret" in r[0] for r in self.conn.execute(
             "SELECT text FROM import_log WHERE area = 'regler'")))
-
-    def test_a_whole_zone_absorbs_its_functions(self):
-        from app import rules
-        rules.save_swap(self.conn, self.form(name="Y", side_a=["zone:uren", "uren_gangen"],
-                                             side_b="ren_arbeidsbord"))
-        self.assertEqual(self.conn.execute("SELECT side_a FROM rotation_swaps WHERE name = 'Y'").fetchone()[0],
-                         "zone:uren")
+        rules.reset(self.conn)
+        self.assertEqual(service.rotation_roles(self.conn)["ren_kontrollsone"], "blir")
 
     def test_times_and_numbers(self):
         from app import rules, service

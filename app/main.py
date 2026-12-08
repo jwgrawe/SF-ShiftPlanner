@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
-from app import ansvar, applog, auth, checks, editor, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rules, service, shift_codes, winauth
+from app import ansvar, applog, auth, checks, editor, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, service, shift_codes, winauth
 from app.hr_export import Rejected
 
 TZ = domain.TZ
@@ -406,7 +406,29 @@ def _grid_model(conn, plan_date: dt.date) -> dict:
         "away_people": sorted(({"employee_id": e, "name": names.get(e, e), "start": s["start"], "end": s["end"]}
                                for e, s in shifts.items()), key=lambda p: p["name"].lower()),
         "away": absences_mod.day_absences(conn, plan_date),
+        "summary": _plan_summary(conn, plan_date),
     }
+
+
+def _plan_summary(conn, plan_date: dt.date) -> dict | None:
+    try:
+        return explain.summary(conn, plan_date)
+    except Exception as error:                       # a summary must never break the editor
+        applog.write(conn, "plan", f"Plan {plan_date:%d.%m.%Y}: oppsummeringen feilet – {type(error).__name__}: {error}")
+        return None
+
+
+@app.get("/plan/dag/hvorfor")
+def plan_why(date: str, ansatt: str):
+    """«Hvorfor?» (D149): why one person stands where they do – managers only (JSON)."""
+    conn = get_conn()
+    try:
+        return JSONResponse(explain.person(conn, dt.date.fromisoformat(date), ansatt))
+    except Exception as error:
+        return JSONResponse({"name": "", "hours": "", "lines": [
+            {"text": f"Kunne ikke forklare plasseringen ({type(error).__name__}).", "rule": None, "title": None}]})
+    finally:
+        conn.close()
 
 
 @app.get("/plan/dag/rutenett")
@@ -987,28 +1009,17 @@ async def admin_staffing_numbers(request: Request):
     return back("/admin/bemanning#antall", message)
 
 
-@app.post("/admin/bemanning/grupper")
-async def admin_staffing_groups(request: Request):
-    form = await request.form()
-    conn = get_conn()
-    try:
-        message = staffing.save_group_modes(conn, form)
-    except staffing.Invalid as error:
-        message = f"Ikke lagret: {error}"
-    finally:
-        conn.close()
-    return back("/admin/bemanning#grupper", message)
-
-
-@app.post("/admin/bemanning/etter-behov")
+@app.post("/admin/bemanning/bemanningsmate")
 async def admin_staffing_modes(request: Request):
     form = await request.form()
     conn = get_conn()
     try:
         message = staffing.save_function_modes(conn, form)
+    except staffing.Invalid as error:
+        message = f"Ikke lagret: {error}"
     finally:
         conn.close()
-    return back("/admin/bemanning#etter-behov", message)
+    return back("/admin/bemanning#bemanningsmate", message)
 
 
 @app.post("/admin/bemanning/bord")
@@ -1036,58 +1047,98 @@ async def admin_staffing_reset(request: Request):
 
 @app.get("/admin/regler", response_class=HTMLResponse)
 def admin_rules(request: Request):
+    """«Slik planlegges en dag»: every rule as a sentence from the current settings (D148)."""
     conn = get_conn()
     try:
-        model = rules.overview(conn)
-        model["avvik"] = contingency.overview(conn)
+        model = rulebook.model(conn, local_now().date())
         model["log"] = applog.entries(conn, "regler")
         return admin_page(request, conn, "regler", "admin_rules.html", model)
     finally:
         conn.close()
 
 
-def _rules_action(action, anchor: str = "") -> RedirectResponse:
+RULE_PAGES = {
+    "rullering": ("Rullering", "#familie-5"),
+    "ansvarsvakt": ("Ansvarsvakt", "#familie-6"),
+    "tungt-arbeid": ("Tungt arbeid", "#familie-7"),
+    "avvik": ("Avvik og tiltak", "#familie-8"),
+}
+
+
+def _rules_edit_page(request: Request, page: str):
+    conn = get_conn()
+    try:
+        model = rules.overview(conn)
+        model.update({"page": page, "page_title": RULE_PAGES[page][0], "back_anchor": RULE_PAGES[page][1],
+                      "ansvar": rules.ansvar_model(conn), "avvik": contingency.overview(conn),
+                      "log": applog.entries(conn, "regler")})
+        return admin_page(request, conn, "regler", "admin_rules_edit.html", model)
+    finally:
+        conn.close()
+
+
+@app.get("/admin/regler/rullering", response_class=HTMLResponse)
+def admin_rules_rotation_page(request: Request):
+    return _rules_edit_page(request, "rullering")
+
+
+@app.get("/admin/regler/ansvarsvakt", response_class=HTMLResponse)
+def admin_rules_ansvar_page(request: Request):
+    return _rules_edit_page(request, "ansvarsvakt")
+
+
+@app.get("/admin/regler/tungt-arbeid", response_class=HTMLResponse)
+def admin_rules_heavy_page(request: Request):
+    return _rules_edit_page(request, "tungt-arbeid")
+
+
+@app.get("/admin/regler/avvik", response_class=HTMLResponse)
+def admin_rules_contingency_page(request: Request):
+    return _rules_edit_page(request, "avvik")
+
+
+def _rules_action(action, page: str = "/admin/regler") -> RedirectResponse:
     conn = get_conn()
     try:
         try:
             message = action(conn)
         except (rules.Invalid, contingency.Invalid) as error:
-            return back(f"/admin/regler{anchor}", f"Ikke lagret: {error}")
+            return back(page, f"Ikke lagret: {error}")
     finally:
         conn.close()
     if message != "Ingen endringer.":
         message += " Gjelder nye forslag – lag forslag på nytt for dager som alt er planlagt."
-    return back(f"/admin/regler{anchor}", message)
-
-
-@app.post("/admin/regler/bytte")
-async def admin_rules_swap(request: Request):
-    form = await request.form()
-    return _rules_action(lambda conn: rules.save_swap(conn, form), "#bytte")
-
-
-@app.post("/admin/regler/bytte/fjern")
-async def admin_rules_swap_delete(request: Request):
-    swap_id = str((await request.form()).get("swap_id", ""))
-    return _rules_action(lambda conn: rules.delete_swap(conn, swap_id), "#bytte")
+    return back(page, message)
 
 
 @app.post("/admin/regler/rullering")
 async def admin_rules_rotation(request: Request):
     form = await request.form()
-    return _rules_action(lambda conn: rules.save_rotation(conn, form), "#tidspunkt")
+    return _rules_action(lambda conn: rules.save_rotation(conn, form), "/admin/regler/rullering")
+
+
+@app.post("/admin/regler/roller")
+async def admin_rules_roles(request: Request):
+    form = await request.form()
+    return _rules_action(lambda conn: rules.save_roles(conn, form), "/admin/regler/rullering#roller")
+
+
+@app.post("/admin/regler/ansvarsvakt")
+async def admin_rules_ansvar(request: Request):
+    form = await request.form()
+    return _rules_action(lambda conn: rules.save_ansvar(conn, form), "/admin/regler/ansvarsvakt")
 
 
 @app.post("/admin/regler/innstillinger")
 async def admin_rules_settings(request: Request):
     form = await request.form()
-    return _rules_action(lambda conn: rules.save_settings(conn, form), "#tungt")
+    return _rules_action(lambda conn: rules.save_settings(conn, form), "/admin/regler/tungt-arbeid")
 
 
 @app.post("/admin/regler/avvik")
 async def admin_rules_contingency(request: Request):
     form = await request.form()
-    return _rules_action(lambda conn: contingency.save(conn, form), "#avvik")
+    return _rules_action(lambda conn: contingency.save(conn, form), "/admin/regler/avvik")
 
 
 @app.post("/admin/regler/standard")

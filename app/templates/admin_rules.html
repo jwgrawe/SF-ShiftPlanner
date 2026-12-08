@@ -1,206 +1,173 @@
 {% extends "admin_base.html" %}
 {% from "_macros.html" import log_panel %}
 {% block admin_content %}
-<p class="intro small">Reglene planleggeren følger. Endringer logges og gjelder nye forslag – en dag som
-alt er planlagt, endres ikke før du lager forslag på nytt.</p>
+{# «Slik planlegges en dag» (R31, D148): every rule, written from the current settings (app/rulebook.py). #}
+<div class="rb">
+<header class="rb-head">
+  <h2 class="rb-title">Slik planlegges en dag</h2>
+  <p class="rb-intro">Her er reglene planleggeren følger, i den rekkefølgen den bruker dem. Teksten er skrevet ut fra
+    innstillingene slik de er nå – endrer du en innstilling, endres teksten her også. Endringer gjelder nye forslag:
+    en dag som alt er planlagt, endres ikke før du lager forslag på nytt.</p>
+  <nav class="rb-toc" aria-label="Innhold">
+    {% for fam in families %}<a href="#familie-{{ fam.number }}"><span class="rb-num small">{{ fam.number }}</span>{{ fam.name }}</a>{% endfor %}
+  </nav>
+  <dl class="rb-legend">
+    <div><dt><span class="rb-kind k-absolutt">Brytes aldri</span></dt><dd>Planleggeren følger regelen alltid. Flytter du noen i planen slik at den brytes, vises det.</dd></div>
+    <div><dt><span class="rb-kind k-avveies">Veies mot andre hensyn</span></dt><dd>Planleggeren prøver å følge regelen, men den kan vike for noe som veier mer (se punkt 8).</dd></div>
+    <div><dt><span class="rb-kind k-valg">Du velger</span></dt><dd>Du bestemmer hva som skjer, under innstillingene som er nevnt ved hver del.</dd></div>
+  </dl>
+</header>
 
-{# ------------------------------------------------------------ swaps #}
-<section id="bytte" class="pr-section">
-  <h2>Hvem bytter ved rulleringen</h2>
-  <p class="small">Ved rulleringspunktet går alle på <strong>side A</strong> over til <strong>side B</strong>, og de
-  som stod på side B, tas først inn på side A. Den som ikke kan stå på side B (kompetanse, fritak eller
-  preferanse), blir stående – det vises som en lett merknad i dagsplanen, slik at dere ser det.
-  Funksjoner utenfor reglene beholder samme person etter rulleringen så lenge de trengs.</p>
+{% for fam in families %}
+<section class="rb-family" id="familie-{{ fam.number }}">
+  <div class="rb-famhead">
+    <span class="rb-num">{{ fam.number }}</span>
+    <div class="rb-famtext"><h2>{{ fam.name }}</h2><p>{{ fam.lead }}</p></div>
+    {% if fam.edits %}
+      <div class="rb-famedit"><span class="muted small">Endres under</span>
+        {% for label, url in fam.edits %}<a class="btn secondary small" href="{{ url }}">{{ label }}</a>{% endfor %}</div>
+    {% endif %}
+  </div>
 
-  {% macro side_picker(name, chosen) %}
-    <div class="pr-side">
-      {% for zone in zones %}
-        <div class="pr-zone">
-          <label class="pr-zonehead"><input type="checkbox" name="{{ name }}" value="zone:{{ zone.zone_id }}"
-            {% if "zone:" ~ zone.zone_id in chosen %}checked{% endif %} class="pr-wholezone">
-            <span class="badge {{ zone.zone_id }}">Hele {{ zone.name|lower }}</span></label>
-          {% for fn in functions if fn.zone_id == zone.zone_id %}
-            <label class="pr-fn"><input type="checkbox" name="{{ name }}" value="{{ fn.function_id }}"
-              {% if fn.function_id in chosen %}checked{% endif %}> {{ fn.name }}</label>
-          {% endfor %}
+  <ul class="rb-rules">
+    {% for r in fam.rules %}
+      <li class="rb-rule" id="regel-{{ r.id }}">
+        <div class="rb-rulehead">
+          <h3>{{ r.title }}</h3>
+          {% if r.kind_label %}<span class="rb-kind k-{{ r.kind }}">{{ r.kind_label }}</span>{% endif %}
         </div>
-      {% endfor %}
-    </div>
-  {% endmacro %}
+        <p>{{ r.text }}</p>
+      </li>
+    {% endfor %}
+  </ul>
 
-  {% for swap in swaps %}
-    <article class="pr-swap {% if not swap.active %}off{% endif %}">
-      <header>
-        <div>
-          <strong>{{ swap.name }}</strong>
-          {% if swap.active %}<span class="badge published">i bruk</span>{% else %}<span class="badge soft">av</span>{% endif %}
-          {% if swap.edited and swap.standard %}<span class="badge edited">endret her</span>{% endif %}
-        </div>
-        <div class="pr-flow"><span>{{ swap.a_label }}</span> <span aria-hidden="true">⇄</span>
-          <span>{{ swap.b_label }}</span></div>
-        {% if swap.notes %}<div class="muted small">{{ swap.notes }}</div>{% endif %}
-      </header>
-      <details>
-        <summary class="btn secondary small">Endre</summary>
-        <form method="post" action="/admin/regler/bytte" class="pr-form">
-          <input type="hidden" name="swap_id" value="{{ swap.swap_id }}">
-          <label class="vk-field"><span>Navn</span><input type="text" name="name" value="{{ swap.name }}" required maxlength="80"></label>
-          <div class="pr-sides">
-            <fieldset><legend>Side A – går over</legend>{{ side_picker("side_a", swap.a_tokens) }}</fieldset>
-            <fieldset><legend>Side B – tar plassene</legend>{{ side_picker("side_b", swap.b_tokens) }}</fieldset>
-          </div>
-          <label class="vk-field"><span>Merknad</span><input type="text" name="notes" value="{{ swap.notes or '' }}" maxlength="300"></label>
-          <label class="vk-check"><input type="checkbox" name="active" value="1" {% if swap.active %}checked{% endif %}> I bruk</label>
-          <div class="pr-actions">
-            <button class="btn" type="submit">Lagre regelen</button>
-            {% if not swap.standard %}
-              <button class="btn secondary small danger" type="submit" formaction="/admin/regler/bytte/fjern" formnovalidate
-                      onclick="return confirm('Fjerne regelen «{{ swap.name }}»?');">Fjern</button>
+  {# ---------------------------------------------------------- figures #}
+  {% if fam.number == 4 %}
+    <figure class="rb-figure">
+      <figcaption>Slik er det satt opp nå</figcaption>
+      <div class="tablewrap"><table class="rb-grid">
+        <thead><tr><th>Funksjon</th>{% for g in grid_groups %}<th>{{ g }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for f in grid %}
+          <tr><th><span class="badge {{ f.zone_id }} bm-zonedot" aria-hidden="true"></span>{{ f.name }}</th>
+            {% for m in f.modes %}<td><span class="rb-mode {{ m }}">{{ "Navngis" if m == "navngitt" else "Etter behov" }}</span></td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+    </figure>
+
+  {% elif fam.number == 5 %}
+    <figure class="rb-figure">
+      <figcaption>Hva hver funksjon gjør ved rulleringen</figcaption>
+      <div class="rb-zones">
+        {% for z in figures.diagram %}
+          {% if not loop.first %}
+            {% set prev = figures.diagram[loop.index0 - 1] %}
+            {% set left_roles = prev.posts|map(attribute="role")|list %}
+            {% set right_roles = z.posts|map(attribute="role")|list %}
+            {% if ("roterer" in left_roles and "reserve" in right_roles) or ("reserve" in left_roles and "roterer" in right_roles) %}
+              <div class="rb-link swap"><span aria-hidden="true">⇄</span>bytter ved<br>rulleringen</div>
+            {% else %}
+              <div class="rb-link none"><span aria-hidden="true">·</span>bare via<br>reserven</div>
             {% endif %}
-          </div>
-        </form>
-      </details>
-      <form method="post" action="/admin/regler/bytte" class="pr-toggle">
-        <input type="hidden" name="swap_id" value="{{ swap.swap_id }}">
-        <input type="hidden" name="name" value="{{ swap.name }}">
-        <input type="hidden" name="notes" value="{{ swap.notes or '' }}">
-        {% for t in swap.a_tokens %}<input type="hidden" name="side_a" value="{{ t }}">{% endfor %}
-        {% for t in swap.b_tokens %}<input type="hidden" name="side_b" value="{{ t }}">{% endfor %}
-        {% if not swap.active %}<input type="hidden" name="active" value="1">{% endif %}
-        <button class="btn secondary small" type="submit">{{ "Slå av" if swap.active else "Slå på" }}</button>
-      </form>
-    </article>
-  {% endfor %}
-
-  <details class="pr-new">
-    <summary class="btn secondary small">+ Ny bytteregel</summary>
-    <form method="post" action="/admin/regler/bytte" class="pr-form">
-      <label class="vk-field"><span>Navn</span><input type="text" name="name" required maxlength="80" placeholder="F.eks. Kontrollsone ↔ Sterrad"></label>
-      <div class="pr-sides">
-        <fieldset><legend>Side A – går over</legend>{{ side_picker("side_a", []) }}</fieldset>
-        <fieldset><legend>Side B – tar plassene</legend>{{ side_picker("side_b", []) }}</fieldset>
-      </div>
-      <label class="vk-field"><span>Merknad</span><input type="text" name="notes" maxlength="300"></label>
-      <label class="vk-check"><input type="checkbox" name="active" value="1" checked> I bruk</label>
-      <button class="btn" type="submit">Legg til</button>
-    </form>
-  </details>
-</section>
-
-{# ------------------------------------------------------------ times #}
-<section id="tidspunkt" class="pr-section">
-  <h2>Når det rulleres</h2>
-  <p class="small">Rulleringspunktet per vaktkategori. Tomt = ingen rullering. Kategorien til hver vaktkode
-  står under <a href="/admin/vaktkoder">Vaktkoder</a>.</p>
-  <p class="small"><strong>Tre rulleringstider:</strong> dagvakt (f.eks. 07–15) rullerer kl. 11, aftenvakt (14–22) kl. 18
-  – og vakter midt på dagen som 12–20 kl. <strong>16</strong>. Appen kaller dem <em>mellomvakt</em>; betegnelsen brukes ikke
-  offisielt, men de har sitt eget rulleringstidspunkt, og planen viser dem i egne kolonner de dagene noen har en slik vakt.</p>
-  <form method="post" action="/admin/regler/rullering">
-    <div class="tablewrap"><table>
-      <tr><th style="width:12rem">Vaktkategori</th><th style="width:9rem">Rullerer kl.</th><th>Merknad</th></tr>
-      {% for r in rotation %}
-        <tr><td>{{ r.label }}{% if r.edited %} <span class="badge edited">endret her</span>{% endif %}</td>
-            <td><input type="text" class="clock" name="time_{{ r.category }}" value="{{ r.rotation_time or '' }}"
-                       inputmode="numeric" placeholder="ingen" aria-label="Rulleringstidspunkt {{ r.label }}" style="width:5.5rem"></td>
-            <td class="muted small">{{ r.notes }}</td></tr>
-      {% endfor %}
-    </table></div>
-    <button class="btn" type="submit">Lagre tidspunktene</button>
-  </form>
-</section>
-
-{# ------------------------------------------------------------ heavy work #}
-<section id="tungt" class="pr-section">
-  <h2>Tungt arbeid</h2>
-  <form method="post" action="/admin/regler/innstillinger" class="pr-settings">
-    {% for s in settings %}
-      <div class="pr-setting">
-        <label for="s-{{ s.key }}"><strong>{{ s.label }}</strong>{% if s.edited %} <span class="badge edited">endret her</span>{% endif %}</label>
-        <input id="s-{{ s.key }}" type="number" name="{{ s.key }}" value="{{ s.value }}" step="{{ s.step }}"
-               min="{{ s.min }}" max="{{ s.max }}" required>
-        <p class="muted small">{{ s.help }}</p>
-      </div>
-    {% endfor %}
-    <button class="btn" type="submit">Lagre</button>
-  </form>
-
-  <h3>Hvor tungt hver funksjon er</h3>
-  <p class="muted small">Endres foreløpig i <code>data/seed/function_intensity.csv</code> (start appen på nytt etterpå).
-  Tallet er ekstra belastning per time utover vanlig arbeid – «belastningstimer»: 1,0 = tungt, 0,5 = moderat,
-  vanlig arbeid og natt = 0 (D50).</p>
-  <div class="tablewrap"><table>
-    <tr><th>Funksjon</th><th>Tidsrom</th><th>Intensitet</th><th>Merknad</th></tr>
-    {% for row in intensity %}
-      <tr><td>{{ row.function_name }}</td><td>{{ row.start }}–{{ row.end }}</td>
-          <td>{{ row.intensity }}</td><td class="muted small">{{ row.notes }}</td></tr>
-    {% endfor %}
-  </table></div>
-</section>
-
-{# ------------------------------------------------------------ contingency #}
-<section id="avvik" class="pr-section">
-  <h2>Avvik og tiltak</h2>
-  <p class="small">Hva appen gjør når noe ikke passer. Standardvalgene er de dere valgte i gjennomgangen (Q48);
-  et endret valg er merket «endret her». Reglene nederst er faste – de beskytter mot feil og vises bare så
-  ingenting er skjult.</p>
-  <form method="post" action="/admin/regler/avvik">
-    {% for group in avvik.groups %}
-      <h3>{{ group.label }}</h3>
-      <div class="av-list">
-      {% for item in group["items"] %}
-        {% set r = item.rule %}
-        <fieldset class="av-rule {% if item.changed %}changed{% endif %}">
-          <legend><span class="av-id">{{ r.id }}</span> {{ r.title }}
-            {% if item.changed %}<span class="badge edited">endret her</span>{% endif %}</legend>
-          {% if r.help %}<p class="muted small">{{ r.help }}</p>{% endif %}
-          {% if r.kind == "choice" %}
-            {% for key, label in item.choices %}
-              <label class="av-choice"><input type="radio" name="{{ r.id }}" value="{{ key }}"
-                {% if item.value == key %}checked{% endif %}> {{ label }}
-                {% if key == r.default %}<span class="muted small">(standard)</span>{% endif %}</label>
-            {% endfor %}
-          {% elif r.kind == "level" %}
-            <label class="av-inline">Vises som
-              <select name="{{ r.id }}">
-                {% for key, label in item.choices %}<option value="{{ key }}" {% if item.value == key %}selected{% endif %}>{{ label }}{% if key == r.default %} (standard){% endif %}</option>{% endfor %}
-              </select></label>
-          {% else %}
-            <label class="av-inline"><input type="number" name="{{ r.id }}" value="{{ item.value }}" min="{{ r.low }}"
-              max="{{ r.high }}" required style="width:5.5rem"> {{ r.unit }}
-              <span class="muted small">(standard {{ r.default }})</span></label>
           {% endif %}
-        </fieldset>
-      {% endfor %}
+          <div class="rb-zone z-{{ z.zone_id }}">
+            <h4>{{ z.name }}</h4>
+            {% for p in z.posts %}
+              <div class="rb-post r-{{ p.role }}">
+                <span>{{ p.name }}</span>
+                <span class="rb-role">{% if p.role == "roterer" %}bytter{% elif p.role == "reserve" %}reserve{% elif p.role == "fast" %}{{ p.note }}{% else %}blir{% endif %}</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% endfor %}
       </div>
-    {% endfor %}
-    <button class="btn" type="submit">Lagre avvik og tiltak</button>
-  </form>
-  <details class="av-fixed">
-    <summary>Faste regler ({{ avvik.fixed|length }}) – kan ikke endres</summary>
-    <div class="tablewrap"><table>
-      <tr><th style="width:40%">Når</th><th>Gjør appen alltid</th></tr>
-      {% for when, what in avvik.fixed %}<tr><td>{{ when }}</td><td>{{ what }}</td></tr>{% endfor %}
-    </table></div>
-  </details>
+      <p class="rb-note"><strong>bytter</strong> = går til reserven ved rulleringen · <strong>reserve</strong> = tar plassene
+        deres, og fyller funksjoner som trenger flere · <strong>blir</strong> = samme funksjon hele vakten</p>
+    </figure>
+
+    <figure class="rb-figure">
+      <figcaption>Når det rulleres – en vanlig hverdag</figcaption>
+      <div class="rb-timeline">
+        <div class="rb-ticks">{% for t in figures.ticks %}<span style="left: {{ t.pos }}%">{{ t.label }}</span>{% endfor %}</div>
+        {% for row in figures.timeline %}
+          <div class="rb-tlrow">
+            <div class="rb-tllabel">{{ row.label }}
+              <span class="rb-tlsub">{{ row.code }} {{ row.start }}–{{ row.end }}{% if row.split %} · rullerer kl. {{ row.time }}{% endif %}</span></div>
+            <div class="rb-track">
+              {% if row.split %}
+                <div class="rb-bar before" style="left: {{ row.left }}%; width: {{ row.split - row.left }}%">før</div>
+                <div class="rb-bar after" style="left: {{ row.split }}%; width: {{ row.left + row.width - row.split }}%">etter</div>
+                <div class="rb-split" style="left: {{ row.split }}%"></div>
+              {% else %}
+                <div class="rb-bar still" style="left: {{ row.left }}%; width: {{ row.width }}%">ingen rullering</div>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </figure>
+
+  {% elif fam.number == 6 and figures.ansvar %}
+    <figure class="rb-figure">
+      <figcaption>Hvem som har ansvarsvakten – en vanlig hverdag</figcaption>
+      <div class="rb-timeline">
+        <div class="rb-ticks">{% for t in figures.ticks %}<span style="left: {{ t.pos }}%">{{ t.label }}</span>{% endfor %}</div>
+        <div class="rb-tlrow">
+          <div class="rb-tllabel">Ansvarsvakt</div>
+          <div class="rb-track tall">
+            {% for b in figures.ansvar %}
+              <div class="rb-bar a-{{ b.kind }}" style="left: {{ b.left }}%; width: {{ b.width }}%">{{ b.short }}</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      <ul class="rb-keys">
+        {% for b in figures.ansvar %}<li><span class="rb-key a-{{ b.kind }}"></span><strong>{{ b.start }}–{{ b.end }}</strong> {{ b.label }}</li>{% endfor %}
+      </ul>
+    </figure>
+
+  {% elif fam.number == 7 and figures.heavy %}
+    <figure class="rb-figure">
+      <figcaption>Når arbeidet regnes som tungt</figcaption>
+      <div class="rb-timeline">
+        <div class="rb-ticks">{% for t in figures.ticks %}<span style="left: {{ t.pos }}%">{{ t.label }}</span>{% endfor %}</div>
+        {% for h in figures.heavy %}
+          <div class="rb-tlrow">
+            <div class="rb-tllabel">{{ h.name }}</div>
+            <div class="rb-track"><div class="rb-bar h-{{ h.level }}" style="left: {{ h.left }}%; width: {{ h.width }}%">{{ "tungt" if h.level == "full" else "moderat" }}</div></div>
+          </div>
+        {% endfor %}
+      </div>
+    </figure>
+
+  {% elif fam.number == 8 %}
+    <figure class="rb-figure">
+      <figcaption>Hva som veier mest – lengst strek er viktigst å unngå</figcaption>
+      <div class="rb-ladder">
+        {% for row in ladder %}
+          <div class="rb-lrow">
+            <span class="rb-llabel">{{ row.label }}</span>
+            <span class="rb-ltrack"><span class="rb-lbar" style="width: {{ row.width }}%"></span></span>
+            <span class="rb-lnote">{{ row.same_as }}</span>
+          </div>
+        {% endfor %}
+      </div>
+      <p class="rb-note">Planleggeren legger sammen alt som ikke går opp i en plan, vektet slik, og velger planen med
+        lavest sum. Rekkefølgen kan ikke endres direkte, men flere av valgene under
+        <a href="/admin/regler/avvik">Avvik og tiltak</a> flytter hensyn opp eller ned.</p>
+    </figure>
+  {% endif %}
 </section>
+{% endfor %}
 
 <form method="post" action="/admin/regler/standard" class="pr-reset"
-      onsubmit="return confirm('Sette alle planregler tilbake til standard? Egne bytteregler fjernes.');">
+      onsubmit="return confirm('Sette alle planregler tilbake til standard?');">
   <button class="btn secondary small" type="submit">Tilbake til standard</button>
-  <span class="muted small">Setter tidspunkt, bytteregler, tallene og avvik og tiltak tilbake til det som følger med appen.</span>
+  <span class="muted small">Setter rullering, ansvarsvakt, tungt arbeid og avvik og tiltak tilbake til det som følger
+    med appen. Grunnbemanningen har sin egen knapp.</span>
 </form>
-
-<script src="/static/clock.js?v={{ static_version }}"></script>
-<script>
-  document.querySelectorAll("input.clock").forEach(function (i) { Clock.attach(i); });
-  // «Hele sonen» covers its functions: tick them along, so the picture is honest.
-  document.querySelectorAll(".pr-zone").forEach(function (zone) {
-    var whole = zone.querySelector(".pr-wholezone"), fns = zone.querySelectorAll(".pr-fn input");
-    function sync() { fns.forEach(function (f) { f.disabled = whole.checked; if (whole.checked) f.checked = true; }); }
-    whole.addEventListener("change", function () { if (!whole.checked) fns.forEach(function (f) { f.checked = false; }); sync(); });
-    sync();
-  });
-</script>
+</div>
 
 {{ log_panel(log, "Logg – planregler") }}
 {% endblock %}

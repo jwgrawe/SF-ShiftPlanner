@@ -243,11 +243,12 @@ class PlannedDaysTest(unittest.TestCase):
 
     def test_an_edited_mode_survives_the_seed(self):
         with self.conn:
-            self.conn.execute("UPDATE shift_group_modes SET mode = 'planlegg', edited = 1 WHERE category = 'nattevakt'")
+            self.conn.execute("UPDATE function_modes SET mode = 'navngitt', edited = 1 "
+                              "WHERE category = 'nattevakt' AND function_id = 'ren_kontrollsone'")
             importer.seed_rules(self.conn)
-        self.assertEqual(service.shift_group_modes(self.conn)["nattevakt"], "planlegg")
+        self.assertEqual(service.function_modes(self.conn)[("ren_kontrollsone", "nattevakt")], "navngitt")
         with self.conn:
-            self.conn.execute("UPDATE shift_group_modes SET mode = 'kun_ansvarsvakt', edited = 0 WHERE category = 'nattevakt'")
+            self.conn.execute("UPDATE function_modes SET mode = 'etter_behov', edited = 0 WHERE category = 'nattevakt'")
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
     rows = service.day_assignments(conn, date, published_only=published_only)
     shifts = planner.day_shifts(conn, date)
     rotations = service.rotation_times(conn)
-    fmodes = service.function_modes(conn)
+    shared = service.etter_behov(conn, date)
     names = {r["employee_id"]: r["display_name"] for r in conn.execute(
         "SELECT employee_id, display_name FROM employees")}
 
@@ -115,7 +115,7 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         grid_rows = []
         for f in functions:
             fid = f["function_id"]
-            behov = {c["key"]: fmodes.get((fid, c["category"])) == "etter_behov" for c in columns}
+            behov = {c["key"]: (fid, c["category"]) in shared for c in columns}
             if fid == remainder and worktables:
                 # A subsection of its own (R27): «Arbeidsbord» over the worktable rows.
                 tables = []

@@ -308,7 +308,6 @@ def suggest_day_greedy(conn: sqlite3.Connection, date: dt.date, source: str = "f
     rotations = service.rotation_times(conn)
     plan = plan_structure(conn)
     choice = contingency.values(conn)          # «Avvik og tiltak» (D114)
-    plan_all = day_type == "weekday" or choice["P6"] == "full"
 
     def tie(e: str) -> str:
         """Last resort between equals: varies from day to day, so the same
@@ -323,7 +322,8 @@ def suggest_day_greedy(conn: sqlite3.Connection, date: dt.date, source: str = "f
         zone_functions[zone].append(function_id)
 
     planned = service.planned_categories(conn, date)        # not night/weekend (R26)
-    fmodes = service.function_modes(conn)
+    shared = service.etter_behov(conn, date)
+    plan_all = bool(planned)
     groups: dict[domain.Segment, list[str]] = defaultdict(list)
     for employee_id, shift in shifts.items():
         if shift["category"] not in planned:
@@ -531,7 +531,7 @@ def suggest_day_greedy(conn: sqlite3.Connection, date: dt.date, source: str = "f
         #    continuing, then the best of the rest.
         category = segment_category(segment)
         for function_id in plan["fill_order"]:
-            if fmodes.get((function_id, category)) == "etter_behov":
+            if (function_id, category) in shared:
                 continue                      # shared by the zone, nobody named (R26)
             keep(function_id, lambda f=function_id: short(f))
             needed = short(function_id)
@@ -553,7 +553,7 @@ def suggest_day_greedy(conn: sqlite3.Connection, date: dt.date, source: str = "f
             for employee_id in candidates[:needed]:
                 register(employee_id, segment, function_id)
         # 3) Everyone left -> the department's remainder (Arbeidsbord, D13/D14).
-        #    Weekends self-manage unless chosen otherwise (D21, P6).
+        #    Not in a group where everything is «etter behov» (D21, D145).
         if plan_all and plan["remainder"]:
             for employee_id in free_people(segment):
                 if plan["remainder"] in eligibility.get(employee_id, set()):
