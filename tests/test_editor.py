@@ -188,7 +188,9 @@ class EditorTest(unittest.TestCase):
 
     # -- what the editor shows
     def test_counts_flag_too_few_and_too_many(self):
-        self.assertEqual(editor.editor_extras(self.conn, self.day, self.grid())["counts"], {})   # the proposal fits
+        before = editor.editor_extras(self.conn, self.day, self.grid())["counts"]
+        self.assertNotIn("ren_kontrollsone|tidligvakt:0", before)           # the proposal fits there
+        self.assertNotIn("ren_sterrad|tidligvakt:0", before)
         e = self.someone()
         editor.move(self.conn, self.day, e, "tidligvakt:0", "ren_kontrollsone")
         counts = editor.editor_extras(self.conn, self.day, self.grid())["counts"]

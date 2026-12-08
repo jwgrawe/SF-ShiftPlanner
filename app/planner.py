@@ -218,10 +218,72 @@ def redo_changed_drafts(conn: sqlite3.Connection, today: dt.date, touched: set[s
     return redone
 
 
+ENGINE = "optimal"          # "optimal" (D140) or "greedy" (the step-by-step filler below, the fallback)
+
+
 def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag") -> int:
     """(Re)generate the suggestion for one day. Locked assignments are kept
     and planned around; all other assignments for the day are replaced.
-    Returns the number of assignments written (locked ones excluded)."""
+    Returns the number of assignments written (locked ones excluded).
+
+    The optimiser (app.optimiser, D140) when PuLP is installed; otherwise –
+    or if it finds no solution – the step-by-step planner."""
+    from app import optimiser, problem as problem_mod
+    if ENGINE == "optimal" and optimiser.available():
+        day = problem_mod.build(conn, date)
+        placement = optimiser.solve(day)
+        if placement is not None:
+            return _write_placement(conn, date, day, placement, source)
+    return suggest_day_greedy(conn, date, source)
+
+
+def _write_placement(conn: sqlite3.Connection, date: dt.date, day, placement: dict, source: str) -> int:
+    """Store an optimiser placement: a row per piece of each half; P5 for
+    anyone with nowhere to go; worktables and the ansvarsvakt after."""
+    date_str = date.isoformat()
+    plan = plan_structure(conn)
+    choice = day.choice
+    assigned: dict[tuple[str, dt.datetime], str] = {}
+    pieces: dict[tuple[str, dt.datetime], dt.datetime] = {}
+    locked_tables = {}
+    for half in day.halves:
+        post = placement.get(half.key)
+        person = day.people[half.person]
+        if post is None and choice.get("P5") != "ingen":      # nowhere to go (P5, D115)
+            if choice.get("P5") == "adhoc":
+                post = plan["adhoc"] if plan["adhoc"] in person.eligible else None
+            else:
+                post = next((f for f in plan["zone_fill"].values() if f in person.eligible), None)
+        if post is None:
+            continue
+        for a, b in half.pieces:
+            assigned[(half.person, a)] = post
+            pieces[(half.person, a)] = b
+            if half.key in day.locked and day.locked[half.key][1]:
+                locked_tables[(half.person, a)] = day.locked[half.key][1]
+    tables = assign_worktables(conn, date_str, plan["remainder"], assigned, locked_tables)
+    new_rows = [(date_str, e, post, a.strftime("%H:%M"), pieces[(e, a)].strftime("%H:%M"), 0, source,
+                 tables.get((e, a)))
+                for (e, a), post in sorted(assigned.items())
+                if (e, next(h.index for h in day.halves if h.person == e and h.start <= a < h.end)) not in day.locked]
+    with conn:
+        conn.execute("DELETE FROM assignments WHERE plan_date = ? AND locked = 0", (date_str,))
+        row = conn.execute("SELECT status, manually_edited FROM plan_days WHERE plan_date = ?", (date_str,)).fetchone()
+        conn.execute(
+            "INSERT OR REPLACE INTO plan_days (plan_date, status, generated_at, manually_edited, note) "
+            "VALUES (?, ?, ?, ?, COALESCE((SELECT note FROM plan_days WHERE plan_date = ?), ''))",
+            (date_str, row["status"] if row else "draft", dt.datetime.now().isoformat(timespec="seconds"),
+             row["manually_edited"] if row else 0, date_str))
+        conn.executemany(
+            "INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source, "
+            "worktable_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", new_rows)
+        plan_ansvar(conn, date, None, source)
+    return len(new_rows)
+
+
+def suggest_day_greedy(conn: sqlite3.Connection, date: dt.date, source: str = "forslag") -> int:
+    """The step-by-step planner (v2, D107–D133) – kept as the fallback when
+    PuLP is missing, and for comparison."""
     date_str = date.isoformat()
     day_type = domain.day_kind(date)
     shifts = day_shifts(conn, date)
@@ -603,7 +665,7 @@ def plan_ansvar(conn: sqlite3.Connection, date: dt.date, shifts: dict | None = N
         if b <= a:
             b += dt.timedelta(days=1)
         fixed.append((row["employee_id"], a, b))
-    held, gaps = ansvar.chain(conn, date, shifts, fixed)
+    held, gaps = ansvar.chain(conn, date, shifts, fixed, ansvar.placements_of(conn, date))
     locked = {(e, a) for e, a, _ in fixed}
     conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ? AND locked = 0", (date_str,))
     conn.executemany(

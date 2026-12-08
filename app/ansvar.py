@@ -3,7 +3,12 @@ first shift of the day to the last one ends – through the night on
 weekdays, until closing on weekends.
 
 It is a marking, not a function: the person holding it works their ordinary
-function too, and the plan shows them in red. By day the driftskoordinator
+function too, and the plan shows them in red. It stays in ren sone (R29):
+only someone placed in ren sone at that moment can hold it, and it moves
+on when they leave ren (e.g. Arbeidsbord → uren at 18:00) – to whoever stays
+in ren longest (Kontrollsone, Sterrad). Only when nobody qualified is in ren
+(nights, weekends: everyone ad hoc) can someone without a ren placement
+hold it. «Ren sone» is the zone of the Driftskoordinator's function. By day the driftskoordinator
 (DK/DKK shift code) holds it – when a DK is working, nobody else needs to.
 Otherwise anyone with the «Ansvarsvakt» (or «Driftskoordinator») competency
 can. The day is covered as a chain: at each point the one who stays longest
@@ -72,10 +77,38 @@ def recent_holds(conn: sqlite3.Connection, date: dt.date) -> dict[str, int]:
         "WHERE plan_date >= ? AND plan_date < ? GROUP BY employee_id", (first, date.isoformat()))}
 
 
+def lead_zone(conn: sqlite3.Connection) -> str | None:
+    """The zone the ansvarsvakt stays in: that of the function a lead code
+    leads to (the Driftskoordinator's – ren sone)."""
+    row = conn.execute("SELECT zone_id FROM functions WHERE COALESCE(lead_codes, '') <> '' LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
+def placements_of(conn: sqlite3.Connection, date: dt.date) -> dict[str, list]:
+    """employee -> [(start, end, zone)] from the day's plan."""
+    out: dict[str, list] = {}
+    for r in conn.execute("""SELECT a.employee_id, a.start, a.end, f.zone_id FROM assignments a
+                             JOIN functions f ON f.function_id = a.function_id WHERE a.plan_date = ?""",
+                          (date.isoformat(),)):
+        a = dt.datetime.combine(date, domain.parse_time(r["start"]))
+        if a.time() < domain.OPERATIONAL_DAY_START:
+            a += dt.timedelta(days=1)
+        b = dt.datetime.combine(date, domain.parse_time(r["end"]))
+        if b <= a:
+            b += dt.timedelta(days=1)
+        out.setdefault(r["employee_id"], []).append((a, b, r["zone_id"]))
+    for segs in out.values():
+        segs.sort()
+    return out
+
+
 def chain(conn: sqlite3.Connection, date: dt.date, shifts: dict[str, dict],
-          fixed: list[tuple[str, dt.datetime, dt.datetime]] = ()) -> tuple[list, list]:
+          fixed: list[tuple[str, dt.datetime, dt.datetime]] = (),
+          placements: dict[str, list] | None = None) -> tuple[list, list]:
     """Who holds the ansvarsvakt when: ([(employee, start, end)], [(gap start, gap end)]).
-    `shifts` is planner.day_shifts(); `fixed` are locked holds kept as they are."""
+    `shifts` is planner.day_shifts(); `fixed` are locked holds kept as they are;
+    `placements` (placements_of) keeps it in ren sone – without them (no plan
+    yet) anyone on duty can hold it."""
     s = spans(date, shifts)
     win = window(s)
     if win is None:
@@ -86,18 +119,50 @@ def chain(conn: sqlite3.Connection, date: dt.date, shifts: dict[str, dict],
                   if e in can and shifts[e]["category"] not in NEVER}
     holds = recent_holds(conn, date)
     date_str = date.isoformat()
+    ren = lead_zone(conn) if placements is not None else None
+    placements = placements or {}
 
     def tie(e: str) -> str:
         return hashlib.sha1(f"ansvar|{date_str}|{e}".encode()).hexdigest()
 
-    def best(at: dt.datetime) -> str | None:
-        here = [e for e, (a, b) in candidates.items() if a <= at < b]
-        if not here:
-            return None
-        return min(here, key=lambda e: (shifts[e]["code"] not in leads,      # the DK first
-                                        -candidates[e][1].timestamp(),       # stays longest
-                                        holds.get(e, 0), tie(e)))            # held it least
+    def in_ren_until(e: str, at: dt.datetime) -> dt.datetime | None:
+        """End of the person's unbroken stretch in ren sone from `at`, or None."""
+        until = None
+        for a, b, zone in placements.get(e, []):
+            if zone != ren:
+                if until is not None and a <= until:
+                    break
+                continue
+            if until is None and a <= at < b:
+                until = b
+            elif until is not None and a == until:
+                until = b
+        return until
 
+    def free_until(e: str, at: dt.datetime) -> dt.datetime | None:
+        """On duty at `at` without a place in the plan (ad hoc): until when."""
+        segs = placements.get(e, [])
+        if any(a <= at < b and zone not in (None, "adhoc") for a, b, zone in segs):
+            return None
+        later = [a for a, b, zone in segs if a > at and zone not in (None, "adhoc")]
+        return min([*later, candidates[e][1]])
+
+    def best(at: dt.datetime) -> tuple[str, dt.datetime] | None:
+        here = [e for e, (a, b) in candidates.items() if a <= at < b]
+        if ren is None:
+            options = [(e, candidates[e][1]) for e in here]
+        else:
+            options = [(e, u) for e in here if (u := in_ren_until(e, at))]
+            if not options:                          # nobody qualified in ren: someone ad hoc may (R29)
+                options = [(e, u) for e in here if (u := free_until(e, at))]
+        if not options:
+            return None
+        return min(options, key=lambda o: (shifts[o[0]]["code"] not in leads,     # the DK first
+                                           -o[1].timestamp(),                     # stays longest
+                                           holds.get(o[0], 0), tie(o[0])))        # held it least
+
+    events = sorted({t for a, b in candidates.values() for t in (a, b)}
+                    | {t for segs in placements.values() for a, b, _ in segs for t in (a, b)})
     held, gaps = [], []
     fixed = sorted(fixed, key=lambda f: f[1])
     at, end = win
@@ -108,14 +173,17 @@ def chain(conn: sqlite3.Connection, date: dt.date, shifts: dict[str, dict],
             at = lock[2]
             continue
         next_lock = min((f[1] for f in fixed if f[1] > at), default=end)
-        e = best(at)
-        if e is None:
-            starts = [a for e2, (a, b) in candidates.items() if at < a < end]
-            until = min([*starts, next_lock, end])
-            gaps.append((at, until))
+        found = best(at)
+        if found is None:
+            until = min([t for t in events if t > at] + [next_lock, end])
+            if gaps and gaps[-1][1] == at:
+                gaps[-1] = (gaps[-1][0], until)
+            else:
+                gaps.append((at, until))
             at = until
             continue
-        stop = min(candidates[e][1], next_lock, end)
+        e, until = found
+        stop = min(until, next_lock, end)
         if held and held[-1][0] == e and held[-1][2] == at and held[-1] not in fixed:
             held[-1] = (e, held[-1][1], stop)                # same person, one stretch
             # (a locked hold stays as it is: it is saved apart from the rest)

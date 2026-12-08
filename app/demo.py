@@ -127,4 +127,25 @@ def ensure(conn: sqlite3.Connection) -> None:
     if has_roster and hand_edited:
         return
     print("Bygger demo-data (vaktliste 4 uker fra denne uken, plan for uke 1) ...")
+    # The same database before → the same database after: building a week of
+    # optimised plans takes seconds, and the tests set up identical demo
+    # databases many times over, so the result is kept for this process.
+    import hashlib
+    import sqlite3 as _sqlite
+    if conn.in_transaction:
+        conn.commit()
+    before = hashlib.sha256(conn.serialize()).hexdigest()
+    cached = _BUILT.get(before)
+    if cached is not None:
+        source = _sqlite.connect(":memory:")
+        source.deserialize(cached)
+        source.backup(conn)
+        source.close()
+        return
     build(conn, verbose=False)
+    if conn.in_transaction:
+        conn.commit()
+    _BUILT[before] = conn.serialize()
+
+
+_BUILT: dict[str, bytes] = {}       # database before → after a build (this process only)

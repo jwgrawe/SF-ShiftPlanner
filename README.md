@@ -173,7 +173,8 @@ send the output to whoever maintains the app.
 | [docs/decisions.md](docs/decisions.md) | **Decision log** — everything settled, as referenceable D-numbers (superseded ones struck through) |
 | [docs/open-questions.md](docs/open-questions.md) | **Open questions** — stable Q-numbers; currently Q20, Q27, Q40, Q45, Q49, Q54, Q55 |
 | [docs/generic.md](docs/generic.md) | Can other departments use the app? What is already generic, what isn't, and a suggested order |
-| [docs/how-the-planner-works.md](docs/how-the-planner-works.md) | How a suggestion is made: heavy-work counting, the ledger, the weekly cap and target, the order of preference |
+| [docs/how-the-planner-works.md](docs/how-the-planner-works.md) | How a suggestion is made: the optimiser's rules and score (D140), heavy-work counting, the weekly cap and target |
+| [docs/architecture-review.md](docs/architecture-review.md) | R29: why the structure changed – DayProblem → planner → evaluator, migrations, measuring quality |
 | [docs/fairness.md](docs/fairness.md) | Is the heavy-work measure right, and how fair is the planner over time? Research, risks, recommendations |
 | [docs/access-and-board.md](docs/access-and-board.md) | Keeping admin screens off the public board on one PC: recommended setup |
 | [docs/login.md](docs/login.md) | Login through the Windows login, root mode, what to check on the PC |
@@ -189,8 +190,10 @@ app/           FastAPI web app: db.py (schema, modes), importer.py (seed ->
                structure), hr_import.py (inbox, roster building, findings,
                retention), competency.py (matrix, Excel in/out, name linking),
                applog.py (the app-wide log), domain.py (operational day, blocks, holidays),
-               service.py (eligibility + view models), planner.py (suggestion
-               filler), checks.py (plan findings + intensity ledger),
+               service.py (eligibility + view models), problem.py (the day as
+               plain data), evaluate.py (what is wrong with a plan: the score),
+               optimiser.py (the planner, PuLP/CBC), planner.py (writes plans;
+               the step-by-step fallback), checks.py (plan findings + intensity ledger),
                absences.py, demo.py (demo roster), main.py + templates/
                (Norwegian UI), static/app.css (all styling and design tokens)
 data/source/   Original Excel workbooks, committed unmodified (provenance)

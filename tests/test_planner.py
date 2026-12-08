@@ -138,6 +138,14 @@ class ExposureTest(Base):
         return {r["employee_id"]: r["function_id"] for r in self.conn.execute(
             "SELECT * FROM assignments WHERE plan_date = ? AND start = ?", (DAY.isoformat(), start))}
 
+    def heavy_halves(self) -> dict:
+        """person -> how many of their halves today are heavy."""
+        out = defaultdict(int)
+        for r in self.conn.execute("SELECT * FROM assignments WHERE plan_date = ?", (DAY.isoformat(),)):
+            if r["function_id"] in HEAVY:
+                out[r["employee_id"]] += 1
+        return out
+
     def test_heavy_work_goes_to_the_least_exposed_within_the_window(self):
         recent = {f"P{i:02d}" for i in range(2, 9)}
         for i in range(2, 17):            # 5 days ago, in the window: P02–P08 heavy, the rest light
@@ -146,12 +154,12 @@ class ExposureTest(Base):
         for i in range(9, 17):            # 40 days ago: outside the window, doesn't count
             self.history(f"P{i:02d}", DAY - dt.timedelta(days=40), "uren_produksjon")
         planner.suggest_day(self.conn, DAY)
-        morning = self.at("07:00")
-        # Heavy in the data: Produksjon uren/steril from 07, Kontrollsone from 12
-        # (counted to the end of the shift, since it continues).
-        heavy = {e for e, f in morning.items() if f in HEAVY}
-        self.assertGreaterEqual(len(heavy), 2)
-        self.assertFalse(heavy & recent, morning)
+        heavy = self.heavy_halves()
+        fresh = {f"P{i:02d}" for i in range(9, 17)} - {"P14"}
+        self.assertGreaterEqual(sum(heavy.values()), 4)
+        # over the whole day the heavy halves go to those who had least of it lately
+        self.assertTrue(all(heavy[e] >= 1 for e in fresh), dict(heavy))
+        self.assertLess(sum(heavy[e] for e in recent) / len(recent), sum(heavy[e] for e in fresh) / len(fresh))
 
     def test_the_window_length_is_the_setting(self):
         for i in range(2, 17):            # 40 days ago: P09–P16 heavy, the rest light
@@ -160,10 +168,11 @@ class ExposureTest(Base):
         with self.conn:
             self.conn.execute("UPDATE planner_settings SET value = 60 WHERE key = 'intensity_ledger_window_days'")
         planner.suggest_day(self.conn, DAY)
-        heavy = {e for e, f in self.at("07:00").items() if f in HEAVY}
-        self.assertGreaterEqual(len(heavy), 2)
-        # P14 can't take Arbeidsbord, so works in uren whatever his history.
-        self.assertFalse(heavy & {f"P{i:02d}" for i in range(9, 17) if i != 14})
+        heavy = self.heavy_halves()
+        lately = {f"P{i:02d}" for i in range(9, 17)} - {"P14"}        # inside the 60-day window now
+        others = {f"P{i:02d}" for i in range(2, 9)}
+        self.assertGreaterEqual(sum(heavy.values()), 4)
+        self.assertLess(sum(heavy[e] for e in lately) / len(lately), sum(heavy[e] for e in others) / len(others))
 
     def test_part_time_is_measured_per_hour_worked(self):
         from app import exposure
@@ -235,15 +244,34 @@ class ContingencyTest(Base):
         return {r["employee_id"]: r["function_id"] for r in self.conn.execute(
             "SELECT * FROM assignments WHERE plan_date = ? AND start = ?", (DAY.isoformat(), start))}
 
+    def p14(self):
+        return [r["function_id"] for r in self.conn.execute(
+            "SELECT function_id FROM assignments WHERE plan_date = ? AND employee_id = 'P14' ORDER BY start",
+            (DAY.isoformat(),))]
+
     def test_p5_someone_who_fits_nowhere_goes_ad_hoc_by_default(self):
+        # P14 can only do Produksjon uren – and uren has enough without them,
+        # and they can't rotate out of it: for (part of) the day there is
+        # nowhere useful to put them.
+        with self.conn:
+            self.conn.execute("DELETE FROM employee_competencies WHERE employee_id = 'P14' "
+                              "AND competency_id <> 'produksjon_uren'")
+            for eid in ("P17", "P18"):                                 # spare hands: uren doesn't need P14
+                self.conn.execute("INSERT INTO employees (employee_id, source_label, first_name, last_name, "
+                                  "display_name, works_at) VALUES (?, ?, ?, 'X', ?, 'sf')", (eid, eid, eid, eid))
+                self.conn.executemany("INSERT INTO employee_competencies (employee_id, competency_id, status) "
+                                      "VALUES (?, ?, 'qualified')", [(eid, c) for c in ALL])
+                self.conn.execute("INSERT INTO roster (date, employee_id, shift_code) VALUES (?, ?, 'D')",
+                                  (DAY.isoformat(), eid))
         planner.suggest_day(self.conn, DAY)
-        self.assertEqual(self.at("07:00")["P14"], "adhoc")           # no Arbeidsbord competency
+        self.assertIn("adhoc", self.p14())                           # P5 «adhoc» (default)
+        self.assertTrue(set(self.p14()) <= {"adhoc", "uren_produksjon"})
         self.set(P5="sone")
         planner.suggest_day(self.conn, DAY)
-        self.assertTrue(self.at("07:00")["P14"].startswith(("uren_", "steril_")))
+        self.assertEqual(set(self.p14()), {"uren_produksjon"})       # «sone»: a zone they can work in
         self.set(P5="ingen")
         planner.suggest_day(self.conn, DAY)
-        self.assertNotIn("P14", self.at("07:00"))
+        self.assertLess(len(self.p14()), 2)                          # «ingen»: left without a place
         self.assertTrue([f for f in checks.day_checks(self.conn, DAY) if f["kind"] == "unplanned"])
 
     def test_p1_rotate_anyway_leaves_uren_short(self):

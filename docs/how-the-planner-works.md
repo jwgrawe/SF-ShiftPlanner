@@ -1,8 +1,51 @@
 # How the planner makes a suggestion
 
-Plain-language reference for the planner as of round 11 (`app/planner.py`,
-`app/exposure.py`; D107, D110). All numbers named here are settings under
-Administrasjon → Planregler.
+Plain-language reference. Since round 29 (D140) the suggestion comes from an
+**optimiser** (`app/optimiser.py`): it looks for the plan with the best
+**score**, as defined in one place (`app/evaluate.py`), under a few hard
+rules. Heavy work is still measured as described in §1–2 below (`app/exposure.py`).
+The step-by-step planner described in §3 is kept as a fallback for when PuLP
+isn't installed. All numbers named here are settings under Administrasjon →
+Planregler or Grunnbemanning.
+
+## 0. The optimiser (D140)
+
+**What is decided:** one post per *half* – a person's shift before and after
+their rotation point: Dagvakt 11:00, **Mellomvakt 16:00**, Aftenvakt 18:00
+(each shift group has its own rotation time; see Planregler). Arbeidsbord's
+tables are handed out afterwards (D133), and the ansvarsvakt chain is planned
+on top of the finished plan (D131, D141).
+
+**Hard rules – a proposal never breaks them:**
+
+| Rule | Meaning |
+|---|---|
+| Competency | Only posts the person is qualified for (and not excluded by their title or a fritak) |
+| Lead codes | DK/DKK → Driftskoordinator, all shift |
+| «Etter behov» | Nobody is named on a post that is shared by the zone for their shift group |
+| Rotation (R29) | At a rotation point a person **stays**, **swaps uren ↔ Arbeidsbord**, or goes **to or from Arbeidsbord** (the pool: it supplies a post that grows and takes back someone from a post that shrinks). Nothing else: no moves inside uren sone, none between ren and steril |
+
+**The score – lower is better** (person-hours × weight, `evaluate.WEIGHTS`):
+
+| Term | Weight | Why this size |
+|---|---|---|
+| Short against Grunnbemanning (post or zone «totalt») | 100 / person-hour | the main goal |
+| Too many on a post, or in a zone beyond its totalt | 40 / person-hour | more than a third of «short»: a 4-hour block is never added to cover a 1-hour dip at 07–08 or 21–22 (R29/A4). Not counted in the handover hour (14–15), when two crews are there |
+| Staying in uren across the rotation | 60 / person | the rotation relieves heavy work; cheaper than an hour short (P1 «dekk»), forbidden with P1 «roter» |
+| A move via Arbeidsbord (the pool) | 5 | only when it helps |
+| A new heavy day past the weekly cap / target | 60 / 20 (70 with P3 «maal») | the cap is broken only to avoid a shortfall (P2 «over»); forbidden with P2 «kort» |
+| Heavy hours × the person's exposure share | 10 | heavy work to the least exposed, between otherwise equal plans |
+| Moving someone the earlier plan had placed (re-planning) | 3 / half | stability |
+| A half with nowhere useful to go | 20 | → «Ad hoc» (P5) – never someone who is needed |
+
+Locked placements are kept as they are. The date seeds a tiny tie-break, so
+equal choices vary from day to day but the same day always comes out the
+same. Solving takes about a second per day.
+
+**Measuring:** `python scripts/evaluate_plans.py` scores stored plans over a
+period; `--sammenlign` also plans each day afresh with both planners (on a
+copy) so the published plans, the step-by-step planner and the optimiser can
+be compared on the same days.
 
 ## 1. Measuring heavy work
 
@@ -40,7 +83,7 @@ From this the app keeps two counts per person:
   left out, and the other days of the week count, including days already
   planned ahead.
 
-## 2. Building one day
+## 2. Building one day (the step-by-step fallback)
 
 1. **Who is on duty**: the roster for the day, minus absences, held days and
    U-codes.
@@ -61,7 +104,7 @@ From this the app keeps two counts per person:
       Avvik og tiltak (P5).
 4. Days are planned **in date order**, so each day sees the plans before it.
 
-## 3. Choosing «the best of the rest»
+## 3. Choosing «the best of the rest» (fallback)
 
 Candidates are sorted by a list of questions, asked in order. The second
 question only matters between people tied on the first, and so on:

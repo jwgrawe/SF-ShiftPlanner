@@ -150,6 +150,41 @@ class PlannedDaysTest(unittest.TestCase):
         dk = [r["employee_id"] for r in self.rows if r["function_id"] == "ren_dk_ansvarsvakt"]
         self.assertEqual(holds[0]["employee_id"], dk[0])               # by day: the driftskoordinator
 
+    def test_the_ansvarsvakt_stays_in_ren_sone(self):
+        """R29: whoever holds it is placed in ren sone the whole time they hold it;
+        it moves on when they leave ren. At night nobody is placed: someone ad hoc holds it."""
+        where = ansvar.placements_of(self.conn, self.tuesday)
+        ren = ansvar.lead_zone(self.conn)
+        self.assertEqual(ren, "ren")
+        night = False
+        for h in ansvar.stored(self.conn, self.tuesday):
+            a = dt.datetime.combine(self.tuesday, dt.time.fromisoformat(h["start"]))
+            if a.time() < dt.time(7):
+                a += dt.timedelta(days=1)
+            b = dt.datetime.combine(self.tuesday, dt.time.fromisoformat(h["end"]))
+            if b <= a:
+                b += dt.timedelta(days=1)
+            segs = where.get(h["employee_id"], [])
+            if not segs:                                               # the night crew: nobody placed
+                night = True
+                continue
+            t = a
+            while t < b:                                               # every half hour of the hold
+                zone = next((z for x, y, z in segs if x <= t < y), None)
+                self.assertEqual(zone, "ren", f"{h['display_name']} holds it at {t:%H:%M} but is in {zone}")
+                t += dt.timedelta(minutes=30)
+        self.assertTrue(night)
+
+    def test_nobody_moves_against_the_rotation_rule(self):
+        """R29/A1–A2: at a rotation point people stay, swap uren ↔ Arbeidsbord,
+        or go to/from Arbeidsbord – never ren ↔ steril, nor within uren."""
+        from app import evaluate, problem
+        day = problem.build(self.conn, self.tuesday)
+        ev = evaluate.evaluate(day, evaluate.placement_from_rows(day, self.rows))
+        self.assertEqual(ev.hard, [])
+        for person, before, after in ev.moves:
+            self.assertTrue(day.move_allowed(before, after), (person, before, after))
+
     def test_nights_and_weekends_are_not_placed_but_listed(self):
         self.assertFalse([r for r in self.rows if r["shift_category"] == "nattevakt"])
         crew = service.unplaced_crew(self.conn, self.tuesday)
