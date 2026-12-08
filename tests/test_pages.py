@@ -94,6 +94,11 @@ class RealModePagesTest(Sweep, unittest.TestCase):
         self.sweep(None)
 
     def test_every_page_opens_with_a_lived_in_database(self):
+        self.sweep(self.make_lived_in())
+
+    def make_lived_in(self):
+        """Real mode after imports, entered times, a roster change and plans
+        (also used by the database anonymiser's test)."""
         def weekdays(code):
             return {MON + dt.timedelta(days=7 * w + d): code for w in range(4) for d in range(5)}
         people = [("Hansen Kari", "Sterilforsyningstekniker", weekdays("D")),
@@ -121,7 +126,7 @@ class RealModePagesTest(Sweep, unittest.TestCase):
         call("POST", "/import/endringer/lagre", body=f"employee_id={tor}&date={d(4)}&kind=fri".encode())
         call("POST", "/plan/generer", body=f"start={MON}&days=7".encode())
         call("POST", "/plan/publiser", body=f"start={MON}&days=3".encode())
-        self.sweep(eid)
+        return eid
 
 
 class DemoModePagesTest(Sweep, unittest.TestCase):

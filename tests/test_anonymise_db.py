@@ -2,6 +2,7 @@
 free text from the original – and refuses to exist if anything slips through."""
 import datetime as dt
 import json
+import re
 import shutil
 import sqlite3
 import sys
@@ -12,8 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import absences, db, demo, importer, planner  # noqa: E402
+from app import absences, db, demo, domain, hr_import, importer, planner  # noqa: E402
 from scripts import anonymise_db  # noqa: E402
+from tests import test_pages  # noqa: E402
 
 
 class AnonymiseDbTest(unittest.TestCase):
@@ -88,6 +90,49 @@ class AnonymiseDbTest(unittest.TestCase):
         self.assertIn("zones.notes", str(stop.exception))
         self.assertFalse(self.out.exists())
         self.assertFalse((self.tmp / "key.json").exists())
+
+
+class LivedInAnonymiseTest(unittest.TestCase):
+    """The real pipeline's database – HR imports, pending cells, entered
+    times, roster changes, published plans – the shape it has on the PC."""
+    setUp = test_pages.RealModePagesTest.setUp
+    tearDown = test_pages.RealModePagesTest.tearDown
+    drop = test_pages.RealModePagesTest.drop
+    make_lived_in = test_pages.RealModePagesTest.make_lived_in
+
+    def test_a_lived_in_database(self):
+        saved_now = domain.local_now
+        domain.local_now = lambda: test_pages.NOW
+        try:
+            self.make_lived_in()
+        finally:
+            domain.local_now = saved_now
+        real = db.REAL_DB_PATH
+        conn = sqlite3.connect(real)
+        filled = {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                  for t in ("roster", "roster_pending", "roster_overrides", "assignments", "import_rows")}
+        names = [r[0] for r in conn.execute("SELECT full_name FROM employees WHERE full_name IS NOT NULL")]
+        conn.close()
+        self.assertTrue(all(filled.values()), filled)                     # every kind of row is there
+        out = self.tmp / "anon" / "copy.db"
+        out.parent.mkdir()
+        anonymise_db.anonymise(real, out, self.tmp / "key.json", self.tmp / "report.txt")
+        raw = out.read_bytes()
+        copy = sqlite3.connect(out)
+        texts = []
+        for (table,) in copy.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+            for col in [r[1] for r in copy.execute(f"PRAGMA table_info({table})")]:
+                texts += [v for (v,) in copy.execute(f"SELECT DISTINCT {col} FROM {table} WHERE typeof({col}) = 'text'")]
+        shipped = anonymise_db.shipped_texts()                   # the app's own texts («Vikar med …»)
+        words = {w.lower() for v in texts if v.strip() not in shipped for w in re.findall(r"[\wæøåÆØÅ]+", v)}
+        for name in names:
+            self.assertNotIn(name.encode(), raw, name)                      # never the whole name
+            for part in name.split():                                        # nor any part, as a word
+                self.assertNotIn(part.lower(), words, part)
+        self.assertEqual(copy.execute("SELECT COUNT(*) FROM import_rows").fetchone()[0], 0)
+        self.assertEqual(copy.execute("SELECT COUNT(*) FROM roster_pending WHERE raw <> ''").fetchone()[0], 0)
+        self.assertGreater(copy.execute("SELECT COUNT(*) FROM assignments").fetchone()[0], 0)
+        copy.close()
 
 
 if __name__ == "__main__":

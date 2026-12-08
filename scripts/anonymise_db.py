@@ -123,7 +123,7 @@ def shipped_texts() -> set[str]:
 
 def anonymise(source: Path, target: Path, key_path: Path, report_path: Path,
               allow: set[str] = frozenset()) -> list[str]:
-    src = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
+    src = sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)   # read only (spaces, C:\ …)
     src.row_factory = sqlite3.Row
     work = target.with_suffix(".tmp")
     for p in (work, target):
@@ -135,6 +135,8 @@ def anonymise(source: Path, target: Path, key_path: Path, report_path: Path,
     dst.execute("PRAGMA foreign_keys = OFF")
     words, phrases = secrets(src)
     words -= {w.lower() for w in allow}                    # checked by hand: ordinary words here
+    # the copy's own vocabulary: a title «Ledig stilling» must not make «Stilling 03» a leak
+    words -= {"ansatt", "stilling", "vanlig", "aldri", "begrenset", "uavklart"}
     shipped = shipped_texts()
     log: list[str] = []
     have = set(tables(dst))
@@ -191,9 +193,12 @@ def anonymise(source: Path, target: Path, key_path: Path, report_path: Path,
     log.append("Tømt: " + ", ".join(t for t in WIPE if t in have) + ".")
     for table, cols in BLANK.items():
         if table in have:
-            present = [c for c in cols if c in columns(dst, table)]
+            # NULL where allowed, '' where the column is NOT NULL (roster_pending.raw)
+            notnull = {r[1]: r[3] for r in dst.execute(f"PRAGMA table_info({table})")}
+            present = [c for c in cols if c in notnull]
             if present:
-                dst.execute(f"UPDATE {table} SET " + ", ".join(f"{c} = NULL" for c in present))
+                dst.execute(f"UPDATE {table} SET " + ", ".join(
+                    f"{c} = ''" if notnull[c] else f"{c} = NULL" for c in present))
     if "app_settings" in have:
         dst.execute("DELETE FROM app_settings WHERE lower(key) LIKE '%account%' OR lower(key) LIKE '%user%' "
                     "OR lower(key) LIKE '%bruker%' OR lower(key) LIKE '%konto%' OR lower(key) LIKE '%path%'")
@@ -225,7 +230,7 @@ def anonymise(source: Path, target: Path, key_path: Path, report_path: Path,
                            "\nEr det et navn, si fra – så legger vi feltet til i det som slettes.")
 
     final = sqlite3.connect(work)
-    final.execute(f"VACUUM INTO '{target}'")                  # a clean file: no left-over pages
+    final.execute("VACUUM INTO ?", (str(target),))            # a clean file: no left-over pages
     final.close()
     work.unlink()
     key_path.parent.mkdir(parents=True, exist_ok=True)
