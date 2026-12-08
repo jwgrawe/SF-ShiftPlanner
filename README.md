@@ -195,7 +195,7 @@ app/           FastAPI web app: db.py (schema, modes), importer.py (seed ->
                applog.py (the app-wide log), domain.py (operational day, blocks, holidays),
                service.py (eligibility + view models), problem.py (the day as
                plain data), evaluate.py (what is wrong with a plan: the score),
-               optimiser.py (the planner, PuLP/HiGHS), planner.py (writes plans;
+               optimiser.py (the planner, HiGHS), planner.py (writes plans;
                the step-by-step fallback), checks.py (plan findings + intensity ledger),
                absences.py, demo.py (demo roster), main.py + templates/
                (Norwegian UI), static/app.css (all styling and design tokens)

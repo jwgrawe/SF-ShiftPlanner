@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="no"><head><meta charset="utf-8"><title>Slik planlegges en dag (skisse)</title>
+<style>
+:root{--z-uren:#b25f4d;--z-ren:#4877ab;--z-steril:#54876a;--z-adhoc:#6b7a83;--ground:#f6f8f9;--surface:#fff;--surface-2:#eef2f4;--ink:#1d2b33;--ink-soft:#5a6b74;--ink-faint:#8496a0;--line:#d7dfe3;--accent:#1f6e7e;--accent-soft:#e4eef0;--warn-bg:#fbf0dd;--warn-ink:#7a5716;--alert-bg:#f8e4e0;--alert-ink:#8c3a2a;--ok-bg:#e3f0e8;--ok-ink:#2c5f43;--rotation:#35525f}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font-family:"Segoe UI",system-ui,Arial,sans-serif;line-height:1.45;font-size:14px}
+.page{max-width:1180px;margin:0 auto;padding:18px 20px 40px}
+h1{font-size:1.5rem;margin:.2rem 0 .2rem}h2{font-size:1.08rem;margin:0 0 .15rem}
+.lead{color:var(--ink-soft);margin:0 0 14px;max-width:62rem}
+.steps{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+.steps a{display:flex;gap:6px;align-items:center;padding:4px 10px 4px 5px;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);text-decoration:none;font-size:.86rem}
+.steps b{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;font-size:.75rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:0 0 14px}
+.card .sent{margin:.1rem 0 .7rem;color:var(--ink-soft)}
+.num{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;font-size:.78rem;margin-right:6px;vertical-align:1px}
+.edit{float:right;font-size:.82rem;color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:2px 8px;background:var(--surface)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.muted{color:var(--ink-soft)}.small{font-size:.82rem}
+.pill{display:inline-block;padding:0 7px;border-radius:999px;font-size:.76rem;border:1px solid var(--line);background:var(--surface-2);color:var(--ink-soft)}
+.hard{background:var(--alert-bg);color:var(--alert-ink);border-color:#e9c1b8}
+.soft{background:var(--warn-bg);color:var(--warn-ink);border-color:#e6cf9f}
+/* rotation diagram */
+.rot{display:grid;grid-template-columns:1fr 86px 1.35fr 86px 1fr;gap:16px;align-items:stretch;position:relative}
+.zone{border-radius:8px;border:2px solid;padding:8px 10px 10px;background:var(--surface)}
+.zone h3{margin:0 0 6px;font-size:.92rem;color:#fff;margin:-8px -10px 8px;padding:5px 10px;border-radius:5px 5px 0 0}
+.z-uren{border-color:var(--z-uren)}.z-uren h3{background:var(--z-uren)}
+.z-ren{border-color:var(--z-ren)}.z-ren h3{background:var(--z-ren)}
+.z-steril{border-color:var(--z-steril)}.z-steril h3{background:var(--z-steril)}
+.post{display:flex;justify-content:space-between;align-items:center;border:1px solid var(--line);border-radius:6px;padding:4px 8px;margin:5px 0;background:var(--surface)}
+.post.pool{border:2px dashed var(--accent);background:var(--accent-soft);font-weight:600}
+.post .tag{font-size:.72rem;color:var(--ink-soft)}
+.lk{font-size:.72rem;margin-right:5px}
+.conn{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:.76rem;font-weight:700;color:var(--accent)}
+.conn .big{font-size:2.2rem;line-height:1}
+.conn.no{color:var(--alert-ink)}
+svg text{font-family:inherit}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:.82rem;color:var(--ink-soft)}
+.legend span{display:flex;align-items:center;gap:6px}
+/* timeline */
+.tl{position:relative;margin-top:6px}
+.tl .row{display:grid;grid-template-columns:150px 1fr;align-items:center;height:30px}
+.tl .lab{font-size:.84rem;font-weight:600}
+.tl .track{position:relative;height:22px;background:var(--surface-2);border-radius:4px}
+.tl .bar{position:absolute;top:0;bottom:0;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:.74rem;color:#fff;overflow:hidden;white-space:nowrap}
+.tl .rp{position:absolute;top:-4px;bottom:-4px;width:0;border-left:3px solid var(--rotation)}
+.tl .rp i{position:absolute;top:-17px;left:-14px;font-style:normal;font-size:.7rem;font-weight:700;color:var(--rotation);background:var(--surface);padding:0 2px}
+.ticks{position:relative;height:16px;margin-left:150px;font-size:.7rem;color:var(--ink-faint)}
+.ticks span{position:absolute;transform:translateX(-50%)}
+/* ladder */
+.ladder{display:grid;grid-template-columns:1fr;gap:4px}
+.lr{display:grid;grid-template-columns:270px 1fr 170px;gap:10px;align-items:center;font-size:.86rem}
+.lr .b{height:14px;border-radius:3px;background:var(--accent)}
+.lr .eq{font-size:.76rem;color:var(--ink-soft)}
+/* modes grid */
+table{border-collapse:collapse;width:100%}
+th,td{border-bottom:1px solid var(--line);padding:5px 7px;text-align:left;font-size:.84rem}
+th{font-size:.74rem;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-soft)}
+.m{display:inline-block;padding:1px 8px;border-radius:5px;font-size:.78rem;border:1px solid transparent}
+.m-n{background:var(--accent);color:#fff}
+.m-b{background:var(--surface-2);color:var(--ink-soft);border-color:var(--line)}
+.m-r{background:var(--accent-soft);color:var(--accent);border:1px dashed var(--accent)}
+.m-a{background:#e8ecef;color:var(--z-adhoc)}
+.m-o{color:var(--ink-faint)}
+.zbar{width:5px;padding:0}
+/* depth */
+.dp{display:grid;grid-template-columns:200px repeat(2,1fr);gap:4px 14px;align-items:center;font-size:.84rem}
+.dtrack{position:relative;height:18px;background:var(--surface-2);border-radius:3px}
+.drange{position:absolute;top:4px;height:10px;background:#9fb7c9;border-radius:3px}
+.dmean{position:absolute;top:1px;width:3px;height:16px;background:var(--ink)}
+.dneed{position:absolute;top:-2px;width:0;height:22px;border-left:2px dashed var(--alert-ink)}
+.dval{position:absolute;right:4px;top:0;font-size:.72rem;color:var(--ink-soft)}
+.thin .drange{background:#e3b3a8}
+.foot{font-size:.78rem;color:var(--ink-soft);margin-top:8px}
+.why{border-left:3px solid var(--accent);background:var(--accent-soft);padding:8px 12px;border-radius:0 6px 6px 0;font-size:.86rem}
+.why li{margin:2px 0}
+</style></head>
+<body><div class="page">
+<p class="muted small" style="margin:0">Administrasjon → <b>Planregler</b> (skisse – ikke ekte side)</p>
+<h1>Slik planlegges en dag</h1>
+<p class="lead">Reglene i den rekkefølgen planleggeren bruker dem. Hver setning er skrevet ut fra innstillingene som gjelder nå – endrer du en innstilling, endres setningen og figuren.</p>
+<nav class="steps">
+  <a href="#"><b>1</b>Hvem kan stå hvor</a><a href="#"><b>2</b>Når er de her</a><a href="#"><b>3</b>Hvor mange trengs</a>
+  <a href="#"><b>4</b>Hvordan bemannes hver funksjon</a><a href="#"><b>5</b>Rullering</a><a href="#"><b>6</b>Ansvarsvakt</a>
+  <a href="#"><b>7</b>Tungt arbeid</a><a href="#"><b>8</b>Når ikke alt går opp</a>
+</nav>
+
+<div class="card">
+  <span class="edit">Endre rullering →</span>
+  <h2><span class="num">5</span>Rullering: hvem flytter seg ved rulleringspunktet</h2>
+  <p class="sent">Ved rulleringspunktet bytter <b>uren sone</b> og <b>Arbeidsbord</b>. Arbeidsbord er også «reserven» som fyller funksjoner som trenger flere etter rulleringen. Alle andre <b>blir stående</b> hele vakten. Ingen flytter innad i uren sone, og ingen flytter mellom ren og steril sone.</p>
+  <div style="position:relative">
+  <div class="rot">
+    <div class="zone z-uren"><h3>Uren sone</h3>
+      <div class="post">Produksjon uren<span class="tag">resten av sonen</span></div>
+      <div class="post">Daglige rutiner</div><div class="post">Manuell rengjøring</div><div class="post">Gangen</div>
+      <p class="small muted" style="margin:.4rem 0 0">Alle her bytter med Arbeidsbord.</p>
+    </div>
+    <div class="conn"><span class="big">⟷</span>bytter med<br>Arbeidsbord</div>
+    <div class="zone z-ren"><h3>Ren sone</h3>
+      <div class="post"><span><span class="lk">🔒</span>Driftskoordinator</span><span class="tag">DK/DKK-kode</span></div>
+      <div class="post"><span><span class="lk">🔒</span>Kontrollsone</span><span class="tag">bytter selv</span></div>
+      <div class="post pool">Arbeidsbord / brikkelegging<span class="tag" style="color:var(--accent)">bytter + reserve</span></div>
+      <div class="post"><span><span class="lk">🔒</span>Sterrad + poliklinikker/løspakk</span></div>
+    </div>
+    <div class="conn no"><span class="big">✕</span>ingen flytting<br>ren ↔ steril</div>
+    <div class="zone z-steril"><h3>Steril sone</h3>
+      <div class="post"><span><span class="lk">🔒</span>Produksjon steril</span></div><div class="post"><span><span class="lk">🔒</span>Gang/vognvask</span></div>
+      <p class="small muted" style="margin:.4rem 0 0">Fordeles innad i sonen.</p>
+    </div>
+  </div>
+  </div>
+  <div class="legend"><span><b style="color:var(--accent)">⟷</b> bytter ved rulleringspunktet</span><span><b style="color:var(--accent)">┆ Arbeidsbord ┆</b> også reserve: fyller hull etter rulleringen</span><span>🔒 blir hele vakten</span><span><span class="pill hard">absolutt</span> planleggeren bryter det aldri</span></div>
+
+  <h3 style="margin:16px 0 2px;font-size:.92rem">Rulleringspunkt per vaktgruppe <span class="muted small" style="font-weight:400">– hverdag</span></h3>
+  <div class="tl">
+    <div class="ticks" style="margin-bottom:10px">
+      <span style="left:0%">07</span><span style="left:12.5%">10</span><span style="left:25%">13</span><span style="left:37.5%">16</span><span style="left:50%">19</span><span style="left:62.5%">22</span><span style="left:75%">01</span><span style="left:87.5%">04</span><span style="left:100%">07</span></div>
+    <div class="row"><div class="lab">Dagvakt <span class="muted small" style="font-weight:400">· 11:00</span></div><div class="track"><div class="bar" style="left:0;width:16.7%;background:#6e8fae">før</div><div class="bar" style="left:16.7%;width:16.6%;background:#4877ab">etter</div><div class="rp" style="left:16.7%"></div></div></div>
+    <div class="row"><div class="lab">Mellomvakt <span class="muted small" style="font-weight:400">· 16:00</span></div><div class="track"><div class="bar" style="left:20.8%;width:16.7%;background:#6e8fae">før</div><div class="bar" style="left:37.5%;width:16.7%;background:#4877ab">etter</div><div class="rp" style="left:37.5%"></div></div></div>
+    <div class="row"><div class="lab">Aftenvakt <span class="muted small" style="font-weight:400">· 18:00</span></div><div class="track"><div class="bar" style="left:29.2%;width:16.7%;background:#6e8fae">før</div><div class="bar" style="left:45.8%;width:16.7%;background:#4877ab">etter</div><div class="rp" style="left:45.8%"></div></div></div>
+    <div class="row"><div class="lab">Nattevakt</div><div class="track"><div class="bar" style="left:62.5%;width:37.5%;background:#7d8b93">ingen rullering</div></div></div>
+  </div>
+</div>
+
+<div class="grid2">
+<div class="card">
+  <span class="edit">Endre →</span>
+  <h2><span class="num">6</span>Ansvarsvakt – hvem har den når</h2>
+  <p class="sent">På dagtid har <b>driftskoordinatoren</b> den. Ellers velger planleggeren én kvalifisert fra vaktene som er planlagt; hen står <b>hele vakten</b> på <b>Sterrad + poliklinikker/løspakk</b> (ellers Arbeidsbord) og rullerer ikke. Mellomvakt har den aldri. Om natten: kjeden.</p>
+  <div class="tl">
+    <div class="ticks" style="margin-bottom:4px"><span style="left:0%">07</span><span style="left:25%">13</span><span style="left:50%">19</span><span style="left:62.5%">22</span><span style="left:100%">07</span></div>
+    <div class="row"><div class="lab">Hverdag</div><div class="track">
+      <div class="bar" style="left:0;width:33.3%;background:#4877ab">DK (07–15)</div>
+      <div class="bar" style="left:33.3%;width:29.2%;background:#1f6e7e">aftenvakt på Sterrad</div>
+      <div class="bar" style="left:62.5%;width:37.5%;background:#7d8b93">natt: kjeden / ad hoc</div></div></div>
+    <div class="row"><div class="lab">Helg</div><div class="track">
+      <div class="bar" style="left:4.2%;width:41.6%;background:#1f6e7e">helgevakt: kjeden</div></div></div>
+  </div>
+  <p class="foot">Kvalifisert = kompetanse «ansvarsvakt» eller «driftskoordinator». På vakt i dag: 7–10 kvalifiserte på aftenvakt.</p>
+</div>
+
+<div class="card">
+  <span class="edit">Endre valgene under «Når ikke alt går opp» →</span>
+  <h2><span class="num">8</span>Når ikke alt går opp</h2>
+  <p class="sent">Planleggeren veier hensynene mot hverandre. Lengst bar = gir seg sist.</p>
+  <div class="ladder">
+    <div class="lr"><span>En time uten ansvarsvakt</span><div class="b" style="width:100%"></div><span class="eq">«gir seg» aldri i praksis</span></div>
+    <div class="lr"><span>En time med én for lite</span><div class="b" style="width:66.7%"></div><span class="eq">= 2½ time med én for mye</span></div>
+    <div class="lr"><span>Blir i uren sone hele vakten</span><div class="b" style="width:40%"></div><span class="eq">bedre enn 1 time for lite</span></div>
+    <div class="lr"><span>En tung økt over ukegrensen</span><div class="b" style="width:40%"></div><span class="eq"><span class="pill">valg P2</span></span></div>
+    <div class="lr"><span>En time med én for mye</span><div class="b" style="width:26.7%"></div><span class="eq">ikke ved vaktskiftet</span></div>
+    <div class="lr"><span>To ansvarsvakter i stedet for én</span><div class="b" style="width:20%"></div><span class="eq"></span></div>
+    <div class="lr"><span>En tung økt over ukemålet</span><div class="b" style="width:13.3%"></div><span class="eq"><span class="pill">valg P3</span></span></div>
+    <div class="lr"><span>En halv vakt uten plass</span><div class="b" style="width:13.3%"></div><span class="eq"><span class="pill">valg P5</span></span></div>
+    <div class="lr"><span>Ansvarsvakt på Arbeidsbord</span><div class="b" style="width:10%"></div><span class="eq">i stedet for Sterrad</span></div>
+    <div class="lr"><span>Jevn fordeling av tungt arbeid</span><div class="b" style="width:6.7%"></div><span class="eq">avgjør mellom like</span></div>
+    <div class="lr"><span>Flytte noen fra forrige forslag</span><div class="b" style="width:2%"></div><span class="eq">avgjør mellom like</span></div>
+  </div>
+</div>
+</div>
+
+<div class="card">
+  <span class="edit">Endre i Grunnbemanning →</span>
+  <h2><span class="num">4</span>Hvordan bemannes hver funksjon</h2>
+  <p class="sent">Én innstilling per funksjon og vaktgruppe (i dag fordelt på fire ulike steder).</p>
+  <table>
+    <tr><th class="zbar"></th><th>Funksjon</th><th>Dagvakt</th><th>Mellomvakt</th><th>Aftenvakt</th><th>Nattevakt</th><th>Helg</th></tr>
+    <tr><td class="zbar" style="background:var(--z-uren)"></td><td>Produksjon uren</td><td><span class="m m-r">Resten av sonen</span></td><td><span class="m m-r">Resten av sonen</span></td><td><span class="m m-r">Resten av sonen</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td></tr>
+    <tr><td class="zbar" style="background:var(--z-uren)"></td><td>Manuell rengjøring</td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-n">Navngis</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td></tr>
+    <tr><td class="zbar" style="background:var(--z-uren)"></td><td>Gangen</td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-n">Navngis</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td></tr>
+    <tr><td class="zbar" style="background:var(--z-ren)"></td><td>Kontrollsone</td><td><span class="m m-n">Navngis</span></td><td><span class="m m-n">Navngis</span></td><td><span class="m m-n">Navngis</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td></tr>
+    <tr><td class="zbar" style="background:var(--z-ren)"></td><td>Arbeidsbord</td><td><span class="m m-r">Resten av avdelingen</span></td><td><span class="m m-r">Resten av avdelingen</span></td><td><span class="m m-r">Resten av avdelingen</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td></tr>
+    <tr><td class="zbar" style="background:var(--z-steril)"></td><td>Produksjon steril</td><td><span class="m m-a">Sonen fordeler selv</span></td><td><span class="m m-a">Sonen fordeler selv</span></td><td><span class="m m-a">Sonen fordeler selv</span></td><td><span class="m m-b">Etter behov</span></td><td><span class="m m-b">Etter behov</span></td></tr>
+  </table>
+  <p class="foot"><span class="m m-n">Navngis</span> = antall fra grunnbemanningen, med navn · <span class="m m-r">Resten</span> = alle som ikke trengs andre steder · <span class="m m-b">Etter behov</span> = vises uten navn · <span class="m m-a">Sonen fordeler selv</span> = sonetotalen, ikke funksjonen</p>
+</div>
+
+<div class="grid2">
+<div class="card">
+  <h2><span class="num">1</span>Kompetansedekning på vakt</h2>
+  <p class="sent">Hvor mange på vakt som <i>kan</i> stå på funksjonen (spenn over de siste to ukene) mot hvor mange som trengs (stiplet). Nær streken = én syk kan gi mangel.</p>
+  <div class="dp">
+    <span></span><b class="small">Dagvakt</b><b class="small">Aftenvakt</b>
+    <span>Kontrollsone</span>
+      <div class="dtrack"><div class="drange" style="left:30%;width:25%"></div><div class="dmean" style="left:40%"></div><div class="dneed" style="left:10%"></div><span class="dval">6–11</span></div>
+      <div class="dtrack"><div class="drange" style="left:20%;width:45%"></div><div class="dmean" style="left:43%"></div><div class="dneed" style="left:10%"></div><span class="dval">4–13</span></div>
+    <span>Sterrad + poliklinikker</span>
+      <div class="dtrack"><div class="drange" style="left:30%;width:10%"></div><div class="dmean" style="left:35.5%"></div><div class="dneed" style="left:10%"></div><span class="dval">6–8</span></div>
+      <div class="dtrack"><div class="drange" style="left:25%;width:25%"></div><div class="dmean" style="left:38%"></div><div class="dneed" style="left:10%"></div><span class="dval">5–10</span></div>
+    <span>Ansvarsvakt</span>
+      <div class="dtrack"><div class="drange" style="left:30%;width:10%"></div><div class="dmean" style="left:35%"></div><div class="dneed" style="left:5%"></div><span class="dval">6–8</span></div>
+      <div class="dtrack"><div class="drange" style="left:20%;width:30%"></div><div class="dmean" style="left:36.5%"></div><div class="dneed" style="left:5%"></div><span class="dval">4–10</span></div>
+    <span>Produksjon steril</span>
+      <div class="dtrack"><div class="drange" style="left:25%;width:35%"></div><div class="dmean" style="left:43%"></div><div class="dneed" style="left:15%"></div><span class="dval">5–12</span></div>
+      <div class="dtrack"><div class="drange" style="left:25%;width:30%"></div><div class="dmean" style="left:40.5%"></div><div class="dneed" style="left:15%"></div><span class="dval">5–11</span></div>
+  </div>
+  <p class="foot">Viser hvor en manglende kompetanse – ikke planleggeren – er årsaken til at planen kommer til kort. Tallene er fra den anonymiserte databasen (30.11–11.12, hverdager).</p>
+</div>
+<div class="card">
+  <h2>I dagsplanen: «Hvorfor står hen her?» <span class="pill">eksempel</span></h2>
+  <p class="sent">Klikk på en person i redigeringen og se reglene som avgjorde plassen – med de samme navnene som her.</p>
+  <div class="why"><b>Ansatt 14 · Aftenvakt 14–22</b>
+    <ul style="margin:.3rem 0 0;padding-left:1.1rem">
+      <li>14–18 <b>Gangen</b>, 18–22 <b>Arbeidsbord</b> – <span class="muted">rullering ⑤: uren ⟷ Arbeidsbord kl. 18</span></li>
+      <li>Kan ikke Kontrollsone – <span class="muted">kompetanse ①</span></li>
+      <li>2 tunge økter denne uken (mål 1, grense 3) – <span class="muted">tungt arbeid ⑦</span></li>
+    </ul>
+  </div>
+  <div class="why" style="margin-top:8px;border-left-color:var(--alert-ink);background:var(--alert-bg)"><b>Planen i dag: 1 time for lite på Sterrad 18–19</b>
+    <ul style="margin:.3rem 0 0;padding-left:1.1rem"><li>Bare 5 på aftenvakt kan Sterrad, og 2 av dem trengs i Kontrollsone – <span class="muted">kompetansedekning ①</span></li></ul>
+  </div>
+</div>
+</div>
+</div></body></html>

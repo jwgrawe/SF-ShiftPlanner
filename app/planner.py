@@ -231,7 +231,7 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
     and planned around; all other assignments for the day are replaced.
     Returns the number of assignments written (locked ones excluded).
 
-    The optimiser (app.optimiser, D140) when PuLP is installed; otherwise –
+    The optimiser (app.optimiser, D140) when HiGHS (highspy) is installed; otherwise –
     or if it finds no solution – the step-by-step planner."""
     from app import applog, optimiser, problem as problem_mod
     if ENGINE == "optimal" and optimiser.available():
@@ -298,7 +298,7 @@ def _write_placement(conn: sqlite3.Connection, date: dt.date, day, placement: di
 
 def suggest_day_greedy(conn: sqlite3.Connection, date: dt.date, source: str = "forslag") -> int:
     """The step-by-step planner (v2, D107–D133) – kept as the fallback when
-    PuLP is missing, and for comparison."""
+    HiGHS is missing, and for comparison."""
     date_str = date.isoformat()
     day_type = domain.day_kind(date)
     shifts = day_shifts(conn, date)

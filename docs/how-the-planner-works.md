@@ -4,8 +4,8 @@ Plain-language reference. Since round 29 (D140) the suggestion comes from an
 **optimiser** (`app/optimiser.py`): it looks for the plan with the best
 **score**, as defined in one place (`app/evaluate.py`), under a few hard
 rules. Heavy work is still measured as described in §1–2 below (`app/exposure.py`).
-The step-by-step planner described in §3 is kept as a fallback for when PuLP
-isn't installed. All numbers named here are settings under Administrasjon →
+The step-by-step planner described in §3 is kept as a fallback for when HiGHS
+(`highspy`) isn't installed. All numbers named here are settings under Administrasjon →
 Planregler or Grunnbemanning.
 
 ## 0. The optimiser (D140)
@@ -15,7 +15,7 @@ their rotation point: Dagvakt 11:00, **Mellomvakt 16:00**, Aftenvakt 18:00
 (each shift group has its own rotation time; see Planregler). Arbeidsbord's
 tables are handed out afterwards (D133), and the ansvarsvakt chain is planned
 on top of the finished plan (D131, D141). The solver is HiGHS (`highspy`, runs
-inside Python), or CBC where HiGHS is missing (D143).
+inside Python; D143–D144).
 
 **The ansvarsvakt (D143):** by day the DK holds it. For the hours the DK
 doesn't cover, the optimiser picks a holder among the planned shifts (not

@@ -38,7 +38,7 @@ def score_day(conn: sqlite3.Connection, day: dt.date) -> dict | None:
 
 
 def main() -> None:
-    from app import db, planner
+    from app import db, importer, planner
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--db", default=str(db.REAL_DB_PATH))
     today = dt.date.today()
@@ -54,7 +54,11 @@ def main() -> None:
     src.close()
     dst.close()
     conn = db.get_conn(work)
-    db.init_schema(conn)                       # migrations, as the app would on start
+    db.init_schema(conn)                       # migrations and the seed reload, as the app does on start
+    conn.execute("PRAGMA foreign_keys = OFF")
+    with conn:
+        importer.import_seed(conn, people=False)
+    conn.execute("PRAGMA foreign_keys = ON")
     first, last = dt.date.fromisoformat(args.fra), dt.date.fromisoformat(args.til)
     keys = ["score", "hard", "short_hours", "excess_hours", "zone_short_hours", "not_rotated", "moves"]
     head = f"{'dag':<12}{'plan':<11}" + "".join(f"{k:>17}" for k in keys)

@@ -19,7 +19,7 @@ AFTEN = ["A", "A1", "A2", "A4"]          # 14–22, 13:30–21, 15–22, 14:30�
 DAG = ["D", "D1", "D2"]                  # 07–15, 07–14, 08–15
 
 
-@unittest.skipUnless(optimiser.available(), "PuLP is not installed")
+@unittest.skipUnless(optimiser.available(), "highspy is not installed")
 class RealisticDaysTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -110,7 +110,7 @@ class RealisticDaysTest(unittest.TestCase):
 
 
 class FallbackTest(unittest.TestCase):
-    def test_without_pulp_the_step_by_step_planner_is_used(self):
+    def test_without_highs_the_step_by_step_planner_is_used(self):
         tmp = Path(tempfile.mkdtemp())
         try:
             db.set_mode("demo")
@@ -136,7 +136,7 @@ class FallbackTest(unittest.TestCase):
 
 
 class RobustnessTest(unittest.TestCase):
-    """A solver that can't run (e.g. cbc.exe blocked on a locked-down PC) or a
+    """A solver that can't run (e.g. blocked on a locked-down PC) or a
     day that fails must never end in «Internal Server Error»."""
 
     def setUp(self):
@@ -166,14 +166,14 @@ class RobustnessTest(unittest.TestCase):
         optimiser.available = lambda: True
 
         def broken(_):
-            raise PermissionError("[WinError 5] Ingen tilgang: cbc.exe")
+            raise PermissionError("[WinError 5] Ingen tilgang: _core.pyd")
         optimiser.solve = broken
         try:
             self.assertGreater(planner.suggest_day(self.conn, self.day), 0)       # a plan all the same
         finally:
             optimiser.available, optimiser.solve = saved
         log = [r[0] for r in self.conn.execute("SELECT text FROM import_log WHERE area = 'plan'")]
-        self.assertTrue(any("Optimeringen virket ikke" in line and "cbc.exe" in line for line in log), log)
+        self.assertTrue(any("Optimeringen virket ikke" in line and "_core.pyd" in line for line in log), log)
 
     def test_a_day_that_fails_is_reported_not_crashed(self):
         from tests.test_access import call
