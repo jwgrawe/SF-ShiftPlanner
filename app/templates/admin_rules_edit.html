@@ -1,8 +1,8 @@
 {% extends "admin_base.html" %}
-{% from "_macros.html" import log_panel %}
+{% from "_macros.html" import log_panel, rules_nav %}
 {% block admin_content %}
 {# The pages behind «Endre» on Planregler (R31, D148). #}
-<nav class="rb-crumbs small"><a href="/admin/regler">Planregler</a> <span aria-hidden="true">›</span> {{ page_title }}</nav>
+{{ rules_nav(page) }}
 <p class="intro small">Endringer logges og gjelder nye forslag – en dag som alt er planlagt, endres ikke før du lager
   forslag på nytt. <a href="/admin/regler{{ back_anchor }}">Se hvordan reglene lyder nå →</a></p>
 
@@ -80,7 +80,46 @@
 <button class="btn" type="submit">Lagre</button>
 </form>
 
-{% elif page == "tungt-arbeid" %}
+{% elif page == "arbeidsbelastning" %}
+<section class="pr-section" id="belastning">
+  <h2>Hvor tungt hver funksjon er</h2>
+  <p class="small rb-help">Velg et nivå og klikk eller dra over timene for å male dem. Planleggeren bruker dette på to
+    måter: en vakt med <strong>tungt</strong> arbeid teller som en tung økt i ukegrensen og ukemålet under, og alt
+    tungt og moderat tungt arbeid legges sammen når arbeidet fordeles jevnt mellom de ansatte.
+    Funksjoner og timer som ikke er malt, regnes som vanlig arbeid.</p>
+  <form method="post" action="/admin/regler/arbeidsbelastning" id="wl-form">
+    <input type="hidden" name="changes" id="wl-changes">
+    <div class="wl-toolbar">
+      <span class="muted small">Mal med:</span>
+      {% for value, label in workload.levels.items() %}
+        <button type="button" class="wl-brush lvl-{{ (value * 10)|int }}{% if value == 1.0 %} active{% endif %}" data-level="{{ value }}"
+                aria-pressed="{{ 'true' if value == 1.0 else 'false' }}"><span class="wl-swatch" aria-hidden="true"></span>{{ label }}</button>
+      {% endfor %}
+      <span class="uk-spacer"></span>
+      <span class="bm-dirty" id="wl-dirty" hidden></span>
+      <button class="btn secondary" type="button" id="wl-undo" disabled>Angre</button>
+      <button class="btn" type="submit" id="wl-save" disabled>Lagre</button>
+    </div>
+    <div class="tablewrap"><table class="wl-grid" id="wl-grid">
+      <thead><tr><th></th>{% for h in workload.hours %}<th>{{ "%02d"|format(h) }}</th>{% endfor %}</tr></thead>
+      {% for g in workload.groups %}
+        <tbody class="wl-zone z-{{ g.zone_id }}">
+          <tr class="wl-zonehead"><th colspan="{{ workload.hours|length + 1 }}">{{ g.name }}</th></tr>
+          {% for r in g.rows %}
+            <tr data-function="{{ r.function_id }}">
+              <th>{{ r.name }}{% if r.edited %} <span class="badge edited" title="Endret her – følger ikke standarden">endret</span>{% endif %}</th>
+              {% for c in r.cells %}<td class="wl-cell lvl-{{ (c.level * 10)|int }}" data-hour="{{ c.hour }}" data-level="{{ c.level }}" data-old="{{ c.level }}"></td>{% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      {% endfor %}
+    </table></div>
+  </form>
+  <p class="muted small"><span class="wl-swatch lvl-10"></span> tungt (1,0) · <span class="wl-swatch lvl-5"></span>
+    moderat tungt (0,5) · <span class="wl-swatch lvl-0"></span> vanlig arbeid (0). Tallene er ekstra belastning per time
+    utover vanlig arbeid.</p>
+</section>
+
 <section class="pr-section" id="tungt">
   <h2>Tunge økter per uke</h2>
   <form method="post" action="/admin/regler/innstillinger" class="pr-settings">
@@ -95,17 +134,60 @@
     <button class="btn" type="submit">Lagre</button>
   </form>
 </section>
-<section class="pr-section" id="intensitet">
-  <h2>Hvor tungt hver funksjon er</h2>
-  <p class="muted small">Tallet er ekstra belastning per time utover vanlig arbeid: 1,0 = tungt, 0,5 = moderat tungt,
-    vanlig arbeid og natt = 0. Disse tallene kan foreløpig ikke endres her.</p>
-  <table class="rb-form-table">
-    <tr><th>Funksjon</th><th>Tidsrom</th><th>Intensitet</th></tr>
-    {% for row in intensity %}
-      <tr><td>{{ row.function_name }}</td><td>{{ row.start }}–{{ row.end }}</td><td>{{ row.intensity|string|replace(".", ",") }}</td></tr>
-    {% endfor %}
-  </table>
-</section>
+
+<script>
+(function () {
+  var grid = document.getElementById("wl-grid");
+  if (!grid) return;
+  var cells = Array.prototype.slice.call(grid.querySelectorAll(".wl-cell"));
+  var brush = 1.0, painting = false;
+  var save = document.getElementById("wl-save"), undo = document.getElementById("wl-undo"), dirty = document.getElementById("wl-dirty");
+  document.querySelectorAll(".wl-brush").forEach(function (b) {
+    b.addEventListener("click", function () {
+      brush = +b.dataset.level;
+      document.querySelectorAll(".wl-brush").forEach(function (x) {
+        x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", x === b);
+      });
+    });
+  });
+  function level(v) { return Math.round(+v * 10); }
+  function paint(cell) {
+    cell.dataset.level = String(brush);
+    cell.className = "wl-cell lvl-" + level(brush) + (level(cell.dataset.level) !== level(cell.dataset.old) ? " changed" : "");
+    check();
+  }
+  function check() {
+    var n = cells.filter(function (c) { return level(c.dataset.level) !== level(c.dataset.old); }).length;
+    save.disabled = undo.disabled = !n; dirty.hidden = !n;
+    dirty.textContent = n + (n === 1 ? " ulagret time" : " ulagrede timer");
+  }
+  grid.addEventListener("mousedown", function (e) {
+    var c = e.target.closest(".wl-cell"); if (!c) return;
+    e.preventDefault(); painting = true; paint(c);
+  });
+  grid.addEventListener("mouseover", function (e) {
+    var c = e.target.closest(".wl-cell"); if (painting && c) paint(c);
+  });
+  document.addEventListener("mouseup", function () { painting = false; });
+  undo.addEventListener("click", function () {
+    cells.forEach(function (c) { c.dataset.level = c.dataset.old; c.className = "wl-cell lvl-" + level(c.dataset.old); });
+    check();
+  });
+  document.getElementById("wl-form").addEventListener("submit", function () {
+    var changes = {};
+    cells.forEach(function (c) {
+      if (level(c.dataset.level) === level(c.dataset.old)) return;
+      var f = c.parentNode.dataset.function;
+      (changes[f] = changes[f] || {})[c.dataset.hour] = +c.dataset.level;
+    });
+    document.getElementById("wl-changes").value = JSON.stringify(changes);
+    window.onbeforeunload = null;
+  });
+  window.onbeforeunload = function (e) {
+    if (cells.some(function (c) { return level(c.dataset.level) !== level(c.dataset.old); })) { e.preventDefault(); e.returnValue = ""; }
+  };
+})();
+</script>
 
 {% elif page == "avvik" %}
 <section class="pr-section" id="avvik">

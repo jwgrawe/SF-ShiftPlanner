@@ -38,10 +38,16 @@ KIND_HELP = {
     "permisjon": "Permisjonskode. Alene (f.eks. PLB): borte hele vakten. I parentes etter en vakt "
                  "(f.eks. A (PLB)): vakten er kortere – tiden angis per vakt under Datagrunnlag → "
                  "Vakter uten fast tid. Appen lagrer ikke hvilken kode det var.",
-    "fravaer": "Fraværskode (f.eks. SE): borte hele dagen. Appen lagrer ikke hvilken kode det var.",
+    "fravaer": "Fraværskode (f.eks. SE): alene borte hele dagen. I parentes etter en vakt: delvis fravær – "
+               "tiden angis per vakt. Appen lagrer ikke hvilken kode det var.",
 }
 SOURCES = {"standard": "standard", "turnus": "fra turnusen", "manuell": "lagt til her"}
-CODE = re.compile(r"^[A-ZÆØÅ0-9]{1,6}$")
+# Letters and digits, plus %, + and * (absence codes such as «UF%» exist, R32);
+# at least one letter or digit. Never «,», «/», «(», «)» or spaces: the
+# roster cells use those to separate codes.
+CODE = re.compile(r"^(?=.*[A-ZÆØÅ0-9])[A-ZÆØÅ0-9%+*]{1,8}$")
+# What a kept partial-leave cell says in place of the code (R19) – not a code.
+GENERIC = {"PERMISJON", "FRAVÆR", "FRAVAER"}
 RESERVED = {"MAN": "MAN er reservert for vakter med manuelt angitt tid.",
             "M": "M betyr overtid og leses aldri som en vakt."}
 CSV_COLUMNS = ["code", "kind", "start", "end", "crosses_midnight", "category", "utpost_code",
@@ -74,8 +80,13 @@ def _describe(row) -> str:
 
 
 def unknown_codes(conn: sqlite3.Connection, today: dt.date) -> list[dict]:
-    """Codes in the turnus/ukeplan that the list doesn't have (from today on)."""
-    active = {r["code"] for r in conn.execute("SELECT code FROM shift_codes")}
+    """What keeps shifts in the turnus/ukeplan (from today on) out of the
+    plan because of a code (R32 – read from the same cells the import held):
+      kind «unknown»   the list doesn't have the code
+      kind «not_leave» the code stands in parentheses after a shift («A (SD)»)
+                       but is defined as a shift code – in parentheses it must
+                       be a leave or absence code."""
+    defs = {r["code"]: r["kind"] for r in conn.execute("SELECT code, kind FROM shift_codes")}
     names = {r["employee_id"]: r["display_name"] for r in conn.execute(
         "SELECT employee_id, display_name FROM employees")}
     deleted = {r["code"] for r in conn.execute(
@@ -84,20 +95,42 @@ def unknown_codes(conn: sqlite3.Connection, today: dt.date) -> list[dict]:
     for r in conn.execute("SELECT * FROM roster_pending WHERE date >= ? ORDER BY date",
                           (today.isoformat(),)):
         code, _, problem, leave = hr_import.parse_cell(r["raw"])
-        # «A (XYZ)»: the code in parentheses may be the unknown one (R19).
-        # A kept partial-leave cell reads «A (permisjon)» – not a code.
-        unknown = [c for c in (code, leave) if c and c not in active and CODE.match(c)]
-        if problem or not unknown:
-            continue
-        for c in unknown:
-            entry = found.setdefault(c, {"code": c, "count": 0, "examples": [],
-                                         "deleted": c in deleted, "in_parentheses": c == leave})
+        starred = hr_import.with_star(r["raw"])
+        if starred and starred in defs:
+            code = starred
+        if leave in GENERIC:
+            leave = None
+        issues = []
+        if code and not problem and code not in defs:
+            issues.append((code, "unknown", False))
+        if leave and leave not in defs:
+            issues.append((leave, "unknown", True))
+        elif leave and defs[leave] not in hr_import.LEAVE_KINDS:
+            issues.append((leave, "not_leave", True))
+        for c, kind, in_parentheses in issues:
+            entry = found.setdefault(c, {"code": c, "kind": kind, "count": 0, "examples": [],
+                                         "deleted": c in deleted, "in_parentheses": False,
+                                         "defined_as": KINDS.get(defs.get(c, ""), "")})
+            entry["in_parentheses"] |= in_parentheses
             entry["count"] += 1
             if len(entry["examples"]) < 4:
                 entry["examples"].append(
                     f"{names.get(r['employee_id'], r['employee_id'])} "
                     f"{dt.date.fromisoformat(r['date']):%d.%m}")
     return sorted(found.values(), key=lambda e: e["code"])
+
+
+def other_held(conn: sqlite3.Connection, today: dt.date) -> int:
+    """Shifts from today on that are held for a reason that isn't a code
+    (two codes on one day, an unknown addition, two rows with a shift …) –
+    so the page never says «all is well» while something is held."""
+    issues = {(e["code"]) for e in unknown_codes(conn, today)}
+    n = 0
+    for r in conn.execute("SELECT raw FROM roster_pending WHERE date >= ? AND fixable = 0", (today.isoformat(),)):
+        code, _, problem, leave = hr_import.parse_cell(r["raw"])
+        if code not in issues and leave not in issues:
+            n += 1
+    return n
 
 
 def attention(conn: sqlite3.Connection, today: dt.date) -> int:
@@ -144,6 +177,7 @@ def overview(conn: sqlite3.Connection, today: dt.date) -> dict:
         "nye": sum(1 for c in codes if not c["reviewed"]),
     }
     return {"codes": codes, "deleted": deleted, "unknown": unknown_codes(conn, today),
+            "other_held": other_held(conn, today),
             "counts": counts, "manual_count": manual, "has_turnus": bool(legend),
             "not_in_turnus": sorted(c["code"] for c in codes
                                     if legend and c["kind"] == "vanlig" and c["code"] not in legend)}
@@ -156,8 +190,8 @@ def save(conn: sqlite3.Connection, form: dict) -> str:
     if code in RESERVED:
         raise Invalid(RESERVED[code])
     if not CODE.match(code):
-        raise Invalid("Koden kan bare ha bokstaver og tall (maks 6 tegn), uten mellomrom, "
-                      "komma, skråstrek eller stjerne.")
+        raise Invalid("Koden kan ha bokstaver, tall og tegnene % + * (maks 8 tegn), men ikke mellomrom, "
+                      "komma, skråstrek eller parentes.")
     kind = form.get("kind") or "vanlig"
     if kind not in KINDS:
         raise Invalid("Velg hva slags kode det er.")
@@ -174,10 +208,11 @@ def save(conn: sqlite3.Connection, form: dict) -> str:
             raise Invalid("Ukjent vaktkategori.")
     else:
         utpost = "no"
-    comment = (form.get("comment") or "").strip()[:300]
     before = conn.execute("SELECT * FROM shift_code_defs WHERE code = ?", (code,)).fetchone()
-    if is_new and before is not None and before["deleted_at"] is None:
-        raise Invalid(f"Koden {code} finnes allerede – endre den i listen i stedet.")
+    # The quick buttons («Gjør til permisjonskode») send no comment: keep the one there is.
+    comment = ((form.get("comment") or "") if "comment" in form else (before["comment"] if before else "") or "").strip()[:300]
+    # Adding a code that is already there changes it (R32): e.g. «SD» from the
+    # main list added as an absence code moves to the absence codes.
     if not is_new and before is None:
         raise Invalid(f"Fant ikke koden {code}.")
     with conn:
@@ -197,6 +232,8 @@ def save(conn: sqlite3.Connection, form: dict) -> str:
             after = conn.execute("SELECT * FROM shift_code_defs WHERE code = ?", (code,)).fetchone()
             was = "slettet" if before["deleted_at"] else _describe(before)
             text = f"Vaktkoden {code} endret: {was} → {_describe(after)}."
+            if is_new and not before["deleted_at"]:
+                text = f"Koden {code} fantes allerede ({_describe(before)}) og er endret til {_describe(after)}."
         applog.log(conn, "vaktkode", text)
         db.sync_shift_codes(conn)
     return text

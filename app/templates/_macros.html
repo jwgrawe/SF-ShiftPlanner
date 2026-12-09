@@ -37,3 +37,20 @@
     {% endif %}
     {% if link %}<a class="finding-link" href="{{ link[0] }}">{{ link[1] }} →</a>{% endif %}</li>
 {% endmacro %}
+
+{# Sub-navigation under a main section (R32): every page reachable from a menu,
+   not only from links in the text. items: [(key, label, href)]. #}
+{% macro subnav(items, active, label) %}
+<nav class="subtabs" aria-label="{{ label }}">
+  {% for key, text, href in items %}<a href="{{ href }}" {% if key == active %}class="active" aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}
+</nav>
+{% endmacro %}
+
+{% macro rules_nav(active) %}{{ subnav([("oversikt", "Slik planlegges en dag", "/admin/regler"),
+  ("rullering", "Rullering", "/admin/regler/rullering"), ("ansvarsvakt", "Ansvarsvakt", "/admin/regler/ansvarsvakt"),
+  ("arbeidsbelastning", "Arbeidsbelastning", "/admin/regler/arbeidsbelastning"),
+  ("avvik", "Avvik og tiltak", "/admin/regler/avvik")], active, "Planregler") }}{% endmacro %}
+
+{% macro data_nav(active) %}{{ subnav([("import", "Import og avvik", "/import"),
+  ("ukjente", "Vakter uten tid", "/import/ukjente"), ("endringer", "Endringer i vaktlisten", "/import/endringer")],
+  active, "Datagrunnlag") }}{% endmacro %}

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% from "_macros.html" import log_panel %}
+{% from "_macros.html" import data_nav, log_panel %}
 {% block title %}Endringer i vaktlisten – SF-Planlegger{% endblock %}
 {% block content %}
-<p><a href="/import">&larr; Datagrunnlag</a></p>
 <h1>Endringer i vaktlisten</h1>
+{{ data_nav("endringer") }}
 <p class="intro">Når noe blir annerledes enn i turnus og ukeplan – noen bytter til en annen vakt, kommer inn
 ekstra, går hjem eller jobber andre tider – legg det inn her. Endringen <strong>går foran både turnus og
 ukeplan</strong> for den personen den dagen, slik at planen og utjevningen av tungt arbeid følger det som

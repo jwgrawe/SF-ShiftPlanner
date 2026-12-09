@@ -10,11 +10,11 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
   <h2 class="bm-h">Hvordan funksjonene bemannes</h2>
   <p class="muted small bm-lead">For hver funksjon og vaktgruppe: skal planen sette bestemte ansatte på funksjonen
     (<strong>navngis</strong>), eller skal de som er i sonen dele arbeidet mellom seg (<strong>etter behov</strong>)?
-    Står hele vaktgruppen på «etter behov», plasseres bare ansvarsvakten, og de andre står i planen med sine tider.
+    Står hele vaktgruppen på «etter behov», settes ingen på bestemte funksjoner: alle står i planen med sine tider, og én av dem har ansvarsvakten.
     I helgene gjelder kolonnen Helg for alle som er på jobb.</p>
   <div class="tablewrap">
   <table class="bm-modes">
-    <thead><tr><th>Funksjon</th><th>Hvem den får</th>
+    <thead><tr><th>Funksjon</th><th>Hvem tildeles funksjonen</th>
       {% for c, label in mode_groups %}<th class="bm-modecol">{{ label }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for f in functions %}
@@ -32,7 +32,7 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
     </tbody>
   </table>
   </div>
-  <p class="muted small">Driftskoordinatoren er ikke med her: den står alltid på den som har DK- eller DKK-kode.</p>
+  <p class="muted small">Driftskoordinatoren er ikke med her: funksjonen står alltid på den som har DK- eller DKK-kode.</p>
   <button class="btn secondary" type="submit">Lagre</button>
 </form>
 
@@ -100,8 +100,9 @@ document.querySelectorAll("select.bm-mode").forEach(function (sel) {
   <input type="hidden" name="changes" id="bm-changes">
   <div class="bm-toolbar">
     <h2 class="bm-h">Antall ansatte per time – hverdager</h2>
-    <span class="muted small">Merk celler ved å dra (også over flere rader), skriv et tall – eller <kbd>+</kbd> / <kbd>−</kbd>.
-      Klikk en vaktgruppe eller en del av den i hodet for å merke den i alle rader.</span>
+    <span class="muted small">Klikk en celle og flytt med piltastene (<kbd>Shift</kbd> + pil merker flere), eller dra
+      over flere celler. Skriv et tall, eller bruk <kbd>+</kbd> / <kbd>−</kbd>. Klikk en vaktgruppe i hodet for å merke den i
+      alle rader. Endrer du en funksjon, følger «totalt» med; endrer du «totalt», endres resten.</span>
     <span class="uk-spacer"></span>
     <span class="bm-dirty" id="bm-dirty" hidden></span>
     <button class="btn secondary" type="button" id="bm-reset" disabled>Angre</button>
@@ -116,7 +117,7 @@ document.querySelectorAll("select.bm-mode").forEach(function (sel) {
       <tr class="bm-bands bm-subs">
         {% for g in column_groups %}{% for sub in g.subs %}<th colspan="{{ sub.width }}" class="bm-band bm-sub{% if not loop.first %} bm-sedge{% elif g.first %} bm-gedge{% endif %}{% if g.category == 'nattevakt' and night_unused %} night{% endif %}"
             data-first="{{ sub.first }}" data-last="{{ sub.last }}"
-            title="Merk {{ g.label|lower }} {{ sub.label }} ({{ sub.span }}) i alle rader">{{ sub.label or ("bare ansvarsvakten" if g.category == 'nattevakt' and night_unused else "") }}</th>{% endfor %}{% endfor %}</tr>
+            title="Merk {{ g.label|lower }} {{ sub.label }} ({{ sub.span }}) i alle rader">{{ sub.label or "ingen rullering" }}</th>{% endfor %}{% endfor %}</tr>
       <tr class="bm-hours">{% for h in hours %}<th class="{{ edges.get(loop.index0, '') }}">{{ "%02d"|format(h) }}</th>{% endfor %}</tr>
     </thead>
     {% for sec in sections %}
@@ -126,7 +127,7 @@ document.querySelectorAll("select.bm-mode").forEach(function (sel) {
         {% if r.kind == "info" %}
           <tr class="bm-info"><th>{{ r.label }}</th><td colspan="{{ hours|length }}">{{ r.text }}</td></tr>
         {% elif r.kind == "rest" %}
-          <tr class="bm-rest" data-zone="{{ r.zone_id }}"><th title="{{ r.text }}">{{ r.label }} <span class="bm-restnote">resten</span></th>
+          <tr class="bm-rest" data-zone="{{ r.zone_id }}"><th title="{{ r.text }}">{{ r.label }} <span class="bm-restnote" title="{{ r.text }}">regnes ut</span></th>
             {% for h in hours %}<td class="bm-calc {{ edges.get(loop.index0, '') }}{% if (h < 7 or h >= 22) and night_unused %} night{% endif %}" data-hour="{{ h }}"></td>{% endfor %}</tr>
         {% else %}
           <tr class="{{ 'bm-total' if r.kind == 'total' else 'bm-fn' }}" data-key="{{ r.key }}" data-zone="{{ r.zone_id }}"
@@ -142,11 +143,11 @@ document.querySelectorAll("select.bm-mode").forEach(function (sel) {
     </tbody>
     {% endfor %}
   </table></div>
-  <p class="muted small">«Totalt» for en sone er minst så mange i sonen, også dem på sonens egne funksjoner; resten går
-    til sonens produksjon (regnes ut). I ren sone er det et minimum – flere går til Arbeidsbord. Rød celle: funksjonene
-    i sonen trenger flere enn sonen har.
-    {% if night_unused %}Om natten plasseres bare ansvarsvakten (se «Hvordan funksjonene bemannes»), så tallene for natten brukes ikke nå.{% endif %}
-    Helg og helligdag: bare ansvarsvakten.</p>
+  <p class="muted small bm-lead">«Totalt» for en sone er minst så mange i sonen, også dem på sonens egne funksjoner. Resten
+    (Produksjon i uren sone, Arbeidsbord i ren sone) regnes ut: totalt minus funksjonene. I ren sone er totalt et
+    minimum – flere går til Arbeidsbord. Rød celle: funksjonene i sonen trenger flere enn sonen har.
+    {% if night_unused %}Om natten settes ingen på bestemte funksjoner (se «Hvordan funksjonene bemannes»), så tallene for
+    natten brukes ikke nå.{% endif %} Helg og helligdag: se kolonnen Helg i «Hvordan funksjonene bemannes».</p>
 </form>
 
 <form method="post" action="/admin/bemanning/standard" class="inline"
@@ -190,10 +191,12 @@ document.querySelectorAll("select.bm-mode").forEach(function (sel) {
       var zone = rest.dataset.zone, total = grid.querySelector('tr.bm-total[data-zone="' + zone + '"]');
       var fns = grid.querySelectorAll('tr.bm-fn[data-zone="' + zone + '"]');
       rest.querySelectorAll(".bm-calc").forEach(function (cell) {
-        var h = cell.dataset.hour, left = +total.querySelector('.bm-cell[data-hour="' + h + '"]').dataset.value;
+        var h = cell.dataset.hour, set = total ? +total.querySelector('.bm-cell[data-hour="' + h + '"]').dataset.value : 0;
+        var left = set;
         fns.forEach(function (row) { left -= +row.querySelector('.bm-cell[data-hour="' + h + '"]').dataset.value; });
-        cell.textContent = left ? left : "";
-        cell.classList.toggle("over", left < 0);
+        cell.textContent = set ? (left ? left : "0") : "";       // no total that hour: simply «the rest»
+        cell.title = set ? "Totalt " + set + " minus funksjonene" : "Ingen totalt denne timen – alle som er til overs";
+        cell.classList.toggle("over", set > 0 && left < 0);
       });
     });
     var n = cells.filter(function (c) { return c.dataset.value !== c.dataset.old; }).length;
@@ -209,15 +212,45 @@ document.querySelectorAll("select.bm-mode").forEach(function (sel) {
     selected.forEach(function (c) { c.classList.add("sel"); });
     typed = "";
   }
+  function totalCell(cell) {
+    var row = cell.parentNode;
+    if (!row.classList.contains("bm-fn")) return null;
+    var total = grid.querySelector('tr.bm-total[data-zone="' + row.dataset.zone + '"]');
+    return total ? total.querySelector('.bm-cell[data-hour="' + cell.dataset.hour + '"]') : null;
+  }
   function setAll(fn) {
-    selected.forEach(function (c) { c.dataset.value = String(Math.max(0, Math.min(30, fn(+c.dataset.value)))); paint(c); });
+    selected.forEach(function (c) {
+      var before = +c.dataset.value, after = Math.max(0, Math.min(30, fn(before)));
+      c.dataset.value = String(after); paint(c);
+      // A function's change follows into the zone's «totalt» (R32), so the rest stays as it was –
+      // only where the zone has a total that hour, and not when the total is being changed too.
+      var t = totalCell(c);
+      if (t && +t.dataset.value > 0 && selected.indexOf(t) < 0) {
+        t.dataset.value = String(Math.max(0, Math.min(30, +t.dataset.value + after - before))); paint(t);
+      }
+    });
     check();
+  }
+  // Arrow keys move the marked cell (Shift + arrow extends the marking), like a spreadsheet (R32).
+  var rows = Array.prototype.slice.call(grid.querySelectorAll("tbody tr")).filter(function (r) { return r.querySelector(".bm-cell"); });
+  var cursor = null;
+  function cellAt(rowIdx, col) { return rows[rowIdx] ? rows[rowIdx].cells[col] : null; }
+  function move(dr, dc, extend) {
+    if (!cursor) return;
+    var r = rows.indexOf(cursor.parentNode) + dr, c = cursor.cellIndex + dc;
+    r = Math.max(0, Math.min(rows.length - 1, r));
+    c = Math.max(1, Math.min(rows[r].cells.length - 1, c));
+    var next = cellAt(r, c);
+    if (!next || !next.classList.contains("bm-cell")) return;
+    cursor = next;
+    if (!extend) anchor = pos(next);
+    select(anchor, pos(next));
   }
   grid.addEventListener("mousedown", function (e) {
     var cell = e.target.closest(".bm-cell");
     if (!cell) return;
     e.preventDefault();
-    anchor = pos(cell); dragging = true; select(anchor, anchor);
+    anchor = pos(cell); cursor = cell; dragging = true; select(anchor, anchor);
   });
   grid.addEventListener("mouseover", function (e) {
     var cell = e.target.closest(".bm-cell");
@@ -238,8 +271,12 @@ document.querySelectorAll("select.bm-mode").forEach(function (sel) {
     if (/^[0-9]$/.test(e.key)) {
       typed = (typed + e.key).slice(-2);
       var v = +typed; setAll(function () { return v; }); e.preventDefault();
-    } else if (e.key === "+" || e.key === "ArrowUp") { setAll(function (v) { return v + 1; }); e.preventDefault(); }
-    else if (e.key === "-" || e.key === "ArrowDown") { setAll(function (v) { return v - 1; }); e.preventDefault(); }
+    } else if (e.key === "+") { setAll(function (v) { return v + 1; }); e.preventDefault(); }
+    else if (e.key === "-") { setAll(function (v) { return v - 1; }); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { move(-1, 0, e.shiftKey); e.preventDefault(); }
+    else if (e.key === "ArrowDown") { move(1, 0, e.shiftKey); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { move(0, -1, e.shiftKey); e.preventDefault(); }
+    else if (e.key === "ArrowRight") { move(0, 1, e.shiftKey); e.preventDefault(); }
     else if (e.key === "Delete" || e.key === "Backspace") { setAll(function () { return 0; }); e.preventDefault(); }
     else if (e.key === "Escape") { select({row: -1, hour: -1}, {row: -1, hour: -1}); }
   });

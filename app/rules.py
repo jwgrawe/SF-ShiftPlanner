@@ -205,6 +205,8 @@ def reset(conn: sqlite3.Connection) -> str:
         conn.execute("UPDATE planner_settings SET edited = 0")
         conn.execute("UPDATE rotation_roles SET edited = 0")
         conn.execute("UPDATE rule_settings SET edited = 0")
+        from .workload import reset as reset_workload
+        reset_workload(conn)
         conn.execute("DELETE FROM rotation_roles")
         importer.seed_rules(conn)
         from .contingency import reset as reset_contingency

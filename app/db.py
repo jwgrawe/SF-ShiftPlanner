@@ -118,6 +118,12 @@ CREATE TABLE IF NOT EXISTS function_modes (
 -- that grow) or 'blir' (stays all shift). No row = 'blir'.
 -- Rule settings that are text, not numbers (D147): e.g. where the
 -- ansvarsvakt stands and which shift groups may hold it.
+-- Arbeidsbelastning (D151): an hourly intensity profile for each function
+-- changed in the app; its windows in function_intensity are rebuilt from it
+-- after every seed reload.
+CREATE TABLE IF NOT EXISTS intensity_overrides (
+    function_id TEXT NOT NULL, hour INTEGER NOT NULL, intensity REAL NOT NULL,
+    PRIMARY KEY (function_id, hour));
 CREATE TABLE IF NOT EXISTS rule_settings (
     key TEXT PRIMARY KEY, value TEXT NOT NULL, notes TEXT, edited INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS rotation_roles (

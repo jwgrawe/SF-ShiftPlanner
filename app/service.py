@@ -576,7 +576,7 @@ def _timeline_axis(
     def pct(when: dt.datetime) -> float:
         return (when - axis_start).total_seconds() / 60 / total * 100
 
-    step = 1 if total <= 12 * 60 else 2
+    step = 1                                     # every hour (R32)
     ticks = []
     cursor = axis_start.replace(minute=0, second=0, microsecond=0)
     if cursor < axis_start:
@@ -1051,5 +1051,8 @@ def unknown_shifts_model(conn: sqlite3.Connection, today: dt.date, show_past: bo
         p["open"] = sum(1 for item in p["items"] if not item["done"])
     ordered = sorted(people.values(), key=lambda p: (p["open"] == 0, p["items"][0]["date"],
                                                      p["display"]))
+    blocked = conn.execute("SELECT COUNT(*) FROM roster_pending WHERE fixable = 0 AND date >= ?",
+                           (today.isoformat(),)).fetchone()[0]
     return {"people": ordered, "open": sum(p["open"] for p in ordered),
-            "done": sum(len(p["items"]) - p["open"] for p in ordered), "show_past": show_past}
+            "done": sum(len(p["items"]) - p["open"] for p in ordered), "show_past": show_past,
+            "blocked": blocked}

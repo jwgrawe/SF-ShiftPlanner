@@ -6,7 +6,7 @@ turnusens forklaring og varsler når turnusen beskriver en kode annerledes enn h
 endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en gang.</p>
 
 {# ------------------------------------------------------------ attention #}
-{% set needs = unknown|length + counts.avvik + counts.nye %}
+{% set needs = unknown|length + counts.avvik + counts.nye + (1 if other_held else 0) %}
 {% if needs %}
 <section class="vk-attention" aria-labelledby="vk-att-h">
   <h2 id="vk-att-h">Trenger en avklaring <span class="tabbadge">{{ needs }}</span></h2>
@@ -16,26 +16,56 @@ endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en
       <div class="vk-item-main">
         <code class="vk-code">{{ u.code }}</code>
         <div>
-          <strong>Ukjent kode{% if u.in_parentheses %} i parentes{% endif %}</strong> – står på {{ u.count }} vakt{{ "er" if u.count != 1 }} de neste fire ukene,
-          som holdes utenfor planen til koden er definert.
-          {% if u.in_parentheses %}<div class="small">Står i parentes etter en vakt, f.eks. «A ({{ u.code }})» – trolig en
-            permisjonskode (delvis permisjon).</div>{% endif %}
+          {% if u.kind == "not_leave" %}
+            <strong>Står i parentes, men er en vaktkode</strong> – «{{ u.code }}» står i parentes etter en vakt på
+            {{ u.count }} vakt{{ "er" if u.count != 1 }} de neste fire ukene, men er definert som «{{ u.defined_as|lower }}».
+            I parentes må det være en permisjons- eller fraværskode, så vaktene holdes utenfor planen til det er avklart.
+          {% else %}
+            <strong>Ukjent kode{% if u.in_parentheses %} i parentes{% endif %}</strong> – står på {{ u.count }} vakt{{ "er" if u.count != 1 }} de neste fire ukene,
+            som holdes utenfor planen til koden er definert.
+            {% if u.in_parentheses %}<div class="small">Står i parentes etter en vakt, f.eks. «A ({{ u.code }})» – trolig en
+              permisjons- eller fraværskode.</div>{% endif %}
+          {% endif %}
           <div class="muted small">{{ u.examples|join(", ") }}{% if u.count > u.examples|length %} …{% endif %}
             {% if u.deleted %}· koden ble fjernet fra listen tidligere{% endif %}</div>
         </div>
       </div>
       <div class="vk-item-actions">
+        {% if u.kind == "not_leave" or u.in_parentheses %}
+          {% for kind, label in [("permisjon", "Gjør til permisjonskode"), ("fravaer", "Gjør til fraværskode")] %}
+            <form method="post" action="/admin/vaktkoder/lagre" class="inline">
+              <input type="hidden" name="code" value="{{ u.code }}">
+              <input type="hidden" name="kind" value="{{ kind }}">
+              <button class="btn small{% if kind == 'fravaer' %} secondary{% endif %}" type="submit">{{ label }}</button>
+            </form>
+          {% endfor %}
+        {% endif %}
         {% if u.deleted %}
           <form method="post" action="/admin/vaktkoder/gjenopprett" class="inline">
             <input type="hidden" name="code" value="{{ u.code }}">
             <button class="btn secondary small" type="submit">Hent tilbake</button>
           </form>
         {% endif %}
-        <button class="btn small vk-new" type="button" data-code="{{ u.code }}"
-                {% if u.in_parentheses %}data-kind="permisjon"{% endif %}>Definer {{ u.code }}</button>
+        {% if u.kind == "unknown" %}
+          <button class="btn {{ 'secondary ' if u.in_parentheses }}small vk-new" type="button" data-code="{{ u.code }}"
+                  {% if u.in_parentheses %}data-kind="permisjon"{% endif %}>Definer {{ u.code }} …</button>
+        {% endif %}
       </div>
     </div>
   {% endfor %}
+
+  {% if other_held %}
+    <div class="vk-item warn">
+      <div class="vk-item-main">
+        <span class="vk-code" aria-hidden="true">!</span>
+        <div>
+          <strong>{{ other_held }} vakt{{ "er" if other_held != 1 }} kan ikke leses av andre grunner</strong> – for eksempel
+          to koder samme dag eller et ukjent tillegg. De holdes utenfor planen.
+          <div class="muted small">Se listen under <a href="/import">Datagrunnlag</a>.</div>
+        </div>
+      </div>
+    </div>
+  {% endif %}
 
   {% for c in codes if c.deviation %}
     <div class="vk-item warn">
@@ -155,14 +185,14 @@ endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en
 </table></div>
 <p class="muted small">«I bruk» teller vakter de neste fire ukene. {% if manual_count %}{{ manual_count }} vakt{{ "er" if manual_count != 1 }} med
 tid angitt per vakt planlegges som «MAN». {% endif %}En kode som ender på <code>*</code> (betalt lunsj) regnes som samme vakt
-uten stjernen, og <code>M</code> (overtid) leses aldri som en vakt.
+uten stjernen – med mindre koden med stjerne står i listen, og <code>M</code> (overtid) leses aldri som en vakt.
 {% if not_in_turnus %}Ikke beskrevet i nyeste turnus: {{ not_in_turnus|join(", ") }}.{% endif %}</p>
 
 {# ------------------------------------------------- leave and absence (D125) #}
 <div class="vk-leave-grid">
   {% for kind, title, help in [
       ("permisjon", "Permisjonskoder", "Alene (f.eks. «PLB»): borte hele vakten. I parentes etter en vakt (f.eks. «A (PLB)»): delvis permisjon – tiden angis under Vakter uten tid."),
-      ("fravaer", "Fraværskoder", "Alltid alene (f.eks. «SE»): borte hele dagen.")] %}
+      ("fravaer", "Fraværskoder", "Alene (f.eks. «SE»): borte hele dagen. I parentes etter en vakt: delvis fravær – tiden angis under Vakter uten tid.")] %}
     {% set rows = codes|selectattr("kind", "equalto", kind)|list %}
     <section>
       <div class="vk-toolbar">
@@ -216,8 +246,8 @@ settes under <a href="/admin/regler">Planregler</a>.</p>
     <h2 id="vk-dialog-h">Ny vaktkode</h2>
     <input type="hidden" name="existing" id="vk-existing">
     <label class="vk-field"><span>Kode</span>
-      <input type="text" name="code" id="vk-code" required maxlength="6" autocomplete="off"
-             pattern="[A-Za-zÆØÅæøå0-9]{1,6}" title="Bokstaver og tall, maks 6 tegn" class="vk-codeinput"></label>
+      <input type="text" name="code" id="vk-code" required maxlength="8" autocomplete="off"
+             pattern="[A-Za-zÆØÅæøå0-9%+*]{1,8}" title="Bokstaver, tall og % + *, maks 8 tegn" class="vk-codeinput"></label>
 
     <fieldset class="vk-kinds">
       <legend>Hva slags kode?</legend>

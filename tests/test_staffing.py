@@ -61,7 +61,7 @@ class StaffingTest(unittest.TestCase):
         self.assertEqual(listed[("uren", "Produksjon")], "rest")                    # uren: the rest of «totalt»
         self.assertEqual(listed[("ren", "Driftskoordinator")], "info")             # by its shift code
         self.assertEqual(listed[("ren", "Ansvarsvakt")], "info")
-        self.assertEqual(listed[("ren", "Arbeidsbord/brikkelegging")], "info")    # the department's rest
+        self.assertEqual(listed[("ren", "Arbeidsbord/brikkelegging")], "rest")    # the department's rest, worked out (R32)
         self.assertEqual(listed[("steril", "Gang/vognvaskere")], "info")              # steril: ad hoc in the zone
         self.assertEqual(listed[("ren", "Sterrad + poliklinikker/løspakk")], "fn")    # one function (R29)
         self.assertEqual(listed[("steril", "Steril sone – totalt")], "total")

@@ -20,7 +20,7 @@ ROLE_LABELS = {
     "demand": "Antallet i tabellen under",
     "rest": "Alle i avdelingen som ikke trengs andre steder",
     "remainder": "De i sonen som ikke trengs andre steder",
-    "adhoc_zone": "Antallet for sonen – de fordeler arbeidet selv",
+    "adhoc_zone": "Antallet for sonen – ansatte fordeler arbeidet selv",
 }
 MODE_LABELS = {"navngitt": "Navngis", "etter_behov": "Etter behov"}
 
@@ -166,12 +166,11 @@ def model(conn: sqlite3.Connection) -> dict:
                             "text": f"Den som har vaktkoden {codes}. Ingen antall – én om dagen."})
                 out.append({"kind": "info", "label": INFO_ANSVAR[0], "text": INFO_ANSVAR[1]})
             elif f["staffing_mode"] in ("remainder", "rest"):
-                if f["staffing_mode"] == "remainder" or any(total["hours"]):
-                    out.append({"kind": "rest", "label": label, "zone_id": zid, "function_ids": fid,
-                                "text": "Resten av sonen – regnes ut"})
-                else:
-                    out.append({"kind": "info", "label": label, "function_ids": fid,
-                                "text": "Resten – alle som ikke trengs på funksjonene over og under."})
+                # Always a row of its own (R32): «totalt» minus the zone's functions, worked out as
+                # you type. Where the zone has no total that hour, the rest is simply «the rest».
+                out.append({"kind": "rest", "label": label, "zone_id": zid, "function_ids": fid,
+                            "text": "Regnes ut: totalt for sonen minus funksjonene"
+                                    + (" – og alle andre som ikke trengs andre steder" if f["staffing_mode"] == "rest" else "")})
             elif f["staffing_mode"] == "adhoc_zone":
                 out.append({"kind": "info", "label": label, "function_ids": fid,
                             "text": "Fordeles ad hoc i sonen – det er antallet for sonen totalt som teller."})

@@ -28,7 +28,7 @@ FAMILIES = [
     (2, "Hvem er på jobb når", "Vakttidene, fravær og permisjon avgjør hvem planen har å fordele, og når."),
     (3, "Hvor mange som trengs", "Grunnbemanningen sier hvor mange som trengs hvor, time for time."),
     (4, "Hvordan funksjonene bemannes", "For hver funksjon og vaktgruppe: settes bestemte ansatte på, eller deles arbeidet i sonen?"),
-    (5, "Rullering", "Hvem som bytter plass midt i vakten, og når."),
+    (5, "Rullering", "Hvem som rullerer – bytter plass midt i vakten – og når."),
     (6, "Ansvarsvakt", "Hvem som har ansvarsvakten gjennom døgnet, og hvor den står."),
     (7, "Tungt arbeid", "Hvor tungt arbeidet er, og hvordan det fordeles over uken."),
     (8, "Når ikke alt går opp", "Hvilke hensyn som veier mest når planen ikke kan oppfylle alt."),
@@ -107,6 +107,7 @@ def context(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
         "times": service.rotation_times(conn),
         "ansvar_posts": service.ansvar_posts(conn),
         "ansvar_groups": service.ansvar_groups(conn),
+        "ansvar_days": __import__("app.ansvar", fromlist=["HISTORY_DAYS"]).HISTORY_DAYS,
         "lead": {f: [c for c in (r["lead_codes"] or "").split(";") if c] for f, r in fns.items() if r["lead_codes"]},
         "choice": contingency.values(conn),
         "settings": {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM planner_settings")},
@@ -114,6 +115,7 @@ def context(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
             "SELECT i.function_id, i.start, i.end, i.intensity FROM function_intensity i "
             "JOIN functions f ON f.function_id = i.function_id WHERE f.active = 'yes' ORDER BY f.sort_order, i.start")],
         "exclusions": [tuple(r) for r in conn.execute("SELECT title, function_id FROM position_exclusions ORDER BY title")],
+        "never": [r[0] for r in conn.execute("SELECT title FROM positions WHERE rule = 'aldri' ORDER BY title")],
         "restrictions": restrictions,
         "preferences": conn.execute("SELECT COUNT(DISTINCT employee_id) FROM employee_preferences").fetchone()[0],
         "zone_totals": sorted({r[0] for r in conn.execute(
@@ -125,15 +127,21 @@ def context(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
 # --------------------------------------------------------------- sentences
 
 def _exclusions(c: dict) -> str:
-    if not c["exclusions"]:
-        return "Ingen stillinger er utelukket fra noen funksjon nå."
+    parts = []
+    if c["never"]:
+        parts.append(f"Ansatte med stillingen {join(c['never'])} planlegges ikke.")
     by_title: dict[str, list[str]] = {}
     for title, f in c["exclusions"]:
         if f in c["names"]:
-            by_title.setdefault(title, []).append(c["names"][f])
-    examples = [f"{title} står ikke på {join(fs)}" for title, fs in list(by_title.items())[:2]]
-    more = f" (og {len(by_title) - 2} stillinger til)" if len(by_title) > 2 else ""
-    return f"Noen stillinger kan ikke stå på bestemte funksjoner: {join(examples)}{more}."
+            by_title.setdefault(title, []).append(place(c, f))
+    if by_title:
+        examples = [f"{title} står ikke på {join(fs)}" for title, fs in list(by_title.items())[:3]]
+        more = f" (og {len(by_title) - 3} stillinger til)" if len(by_title) > 3 else ""
+        parts.append(f"Noen stillinger kan ikke stå på bestemte funksjoner: {join(examples)}{more}.")
+    s1 = {"hold": "En ny stilling i turnusen planlegges ikke før den er vurdert.",
+          "planlegg": "En ny stilling i turnusen planlegges som vanlig til den er vurdert."}
+    parts.append(s1.get(c["choice"].get("S1"), s1["hold"]))
+    return " ".join(parts)
 
 
 def _lead(c: dict) -> str:
@@ -144,15 +152,13 @@ def _lead(c: dict) -> str:
 
 
 def _restrictions(c: dict) -> str:
-    n = c["restrictions"]
-    tail = "Ingen har fritak nå." if not n else f"Nå gjelder det {n} ansatt{'e' if n != 1 else ''}."
-    return "Den som har fritak fra en funksjon eller fra tungt arbeid, settes ikke der. " + tail
+    return ("Den som har fritak fra en funksjon eller fra tungt arbeid, settes ikke der så lenge fritaket gjelder. "
+            "Fritak legges inn per ansatt.")
 
 
 def _preferences(c: dict) -> str:
-    n = c["preferences"]
-    tail = "Ingen er satt opp slik nå." if not n else f"Nå gjelder det {n} ansatt{'e' if n != 1 else ''}."
-    return "Den som er satt opp til å jobbe bare på bestemte funksjoner, settes bare der. " + tail
+    return ("Den som er satt opp til å jobbe bare på bestemte funksjoner, for eksempel utpostene, settes bare der. "
+            "Det legges inn per ansatt.")
 
 
 def _zone_totals(c: dict) -> str:
@@ -177,11 +183,16 @@ def _modes(c: dict) -> str:
             same.setdefault(shared, []).append(group)
     for shared, groups in same.items():
         when = join([GROUP_NAMES[g] for g in groups])
-        sentences.append(f"På {when} fordeles {join([place(c, f) for f in shared])} etter behov; "
-                         "resten navngis.")
+        named = [f for f in ids if f not in shared]
+        if len(named) < len(shared):                  # say it the short way round
+            sentences.append(f"På {when} navngis bare {join([place(c, f) for f in named])}; "
+                             "resten fordeles etter behov.")
+        else:
+            sentences.append(f"På {when} fordeles {join([place(c, f) for f in shared])} etter behov; "
+                             "resten navngis.")
     if quiet:
-        sentences.append(f"{first_upper(join(quiet))} plasseres bare ansvarsvakten. De andre står i planen med "
-                         "sine tider, og arbeidet fordeles etter behov.")
+        sentences.append(f"{first_upper(join(quiet))} settes ingen på bestemte funksjoner: alle står i planen med "
+                         "sine tider og fordeler arbeidet etter behov, og én av dem har ansvarsvakten.")
     return " ".join(sentences) or "Alle funksjoner navngis i alle vaktgrupper."
 
 
@@ -239,7 +250,7 @@ def _swap(c: dict) -> str:
     who = [f"alle i {c['zones'][z].lower()}" for z in zone_all]
     who += [c["names"][f] for f in rot if c["functions"][f]["zone_id"] not in zone_all]
     return (f"Ved rulleringen bytter {join(who)} plass med dem på {c['names'][res[0]]}. "
-            "Den som ikke kan stå på den andre plassen, blir stående.")
+            "Den som ikke kan stå på den andre plassen, rullerer ikke og blir stående.")
 
 
 def _reserve(c: dict) -> str:
@@ -247,7 +258,7 @@ def _reserve(c: dict) -> str:
     if not res:
         return "Ingen funksjon er reserve."
     name = c["names"][res[0]]
-    return (f"{name} er også reserve. Trenger en funksjon flere etter rulleringen, hentes de derfra. "
+    return (f"{name} rullerer og er samtidig reserve. Trenger en funksjon flere etter rulleringen, hentes de derfra. "
             f"Trenger en funksjon færre, går de som blir til overs, dit.")
 
 
@@ -264,33 +275,33 @@ def _stays(c: dict) -> str:
             parts.append(f"alle i {c['zones'].get(z, z).lower()}")
         else:
             parts += [place(c, x["function_id"]) for x in staying]
-    return (f"De andre blir på samme funksjon hele vakten: {join(parts)}. "
-            "Utenom byttet og reserven flytter ingen midt i vakten.")
+    return (f"De andre rullerer ikke, men blir på samme funksjon hele vakten: {join(parts)}. "
+            "Utenom rulleringen og reserven flytter ingen midt i vakten.")
 
 
-P1_TEXT = {"dekk": "dekkes behovet først, og de som ikke får byttet, blir stående",
+P1_TEXT = {"dekk": "dekkes behovet først, og de som ikke får rullert, blir stående",
            "roter": "rullerer alle likevel, selv om en funksjon da står med for få"}
 
 
 def _stay(c: dict) -> str:
     res = next((c["names"][f] for f, r in c["roles"].items() if r == "reserve"), "reserven")
-    return (f"Er det flere som skal bytte enn det er plass til på {res}, "
+    return (f"Er det flere som skal rullere enn det er plass til på {res}, "
             f"{P1_TEXT.get(c['choice']['P1'], P1_TEXT['dekk'])}.")
 
 
 def _dk(c: dict) -> str:
     if not c["lead"]:
-        return "Ingen vaktkode gir ansvarsvakten på dagtid."
+        return "Ingen vaktkode gir ansvarsvakten fast."
     f, codes = next(iter(c["lead"].items()))
-    return f"Når det er en {c['names'][f].lower()} på jobb (vaktkode {join(codes, 'eller')}), har den ansvarsvakten."
+    return f"Når en {c['names'][f].lower()} er på jobb (vaktkode {join(codes, 'eller')}), har den ansvarsvakten."
 
 
 def _holder(c: dict) -> str:
-    groups = [GROUP_NAMES.get(g, g) for g in service.SHIFT_CATEGORY_ORDER if g in c["ansvar_groups"]]
     never = [GROUP_NAMES.get(g, g) for g in service.SHIFT_CATEGORY_ORDER if g not in c["ansvar_groups"]]
-    text = ("Resten av døgnet har en av de andre som er på jobb, ansvarsvakten. Den som har den, må ha kompetanse "
-            f"som ansvarsvakt eller driftskoordinator og være på {join(groups, 'eller')}")
-    return text + (f" – ikke {join(never, 'eller')}." if never else ".")
+    text = ("Resten av døgnet – og på dagtid når ingen driftskoordinator er på jobb – får en av de andre "
+            "ansvarsvakten. Ansvarsvakt blir kun tildelt ansatte som har kompetanse som ansvarsvakt eller "
+            "driftskoordinator")
+    return text + (f", og som ikke er ført opp på {join(never, 'eller')}." if never else ".")
 
 
 def _post(c: dict) -> str:
@@ -304,7 +315,7 @@ def _post(c: dict) -> str:
 
 def _chain(c: dict) -> str:
     return ("Når ingen av de planlagte kan ha den (om natten og i helgene), velges ansvarsvakten blant alle på jobb: "
-            "den som er på jobb lengst, går foran, og ellers den som har hatt den sjeldnest de siste fire ukene.")
+            f"den som er på jobb lengst, går foran, og ellers den som har hatt den sjeldnest de siste {c['ansvar_days']} dagene.")
 
 
 def _intensity(c: dict) -> str:
@@ -353,14 +364,18 @@ RULES: list[Rule] = [
     Rule("1.5", 1, "Vaktkode med fast plass", "absolutt", _lead, None, ("lead",)),
     # 2 -- who is at work when
     Rule("2.1", 2, "Vakttider", "info",
-         lambda c: (f"Vakttidene kommer fra vaktkodene i turnusen og ukeplanen ({c['codes']} vaktkoder med faste tider). "
-                    "Endringer i vaktlisten går foran begge."), ("Vaktkoder", "/admin/vaktkoder")),
+         lambda c: ("Vakttidene kommer fra vaktkodene i turnusen og ukeplanen; ukeplanen går foran turnusen. "
+                    "Bytter, ekstravakter og andre endringer som legges inn under Endringer i vaktlisten, går foran begge."),
+         ("Vaktkoder", "/admin/vaktkoder")),
     Rule("2.2", 2, "Fravær og permisjon", "info",
          lambda c: ("Den som er borte, er ute av planen så lenge fraværet varer. Er noen borte bare en del av vakten, "
                     "står de i planen resten av tiden.")),
     Rule("2.3", 2, "Vakter uten fast tid", "info",
          lambda c: "Vakter uten faste tider, for eksempel fra vikarenheten, holdes utenfor planen til tiden er lagt inn.",
-         ("Vakter uten fast tid", "/import/ukjente")),
+         ("Vakter uten tid", "/import/ukjente")),
+    Rule("2.4", 2, "Endringer i vaktlisten", "info",
+         lambda c: "Endringer som legges inn i appen – noen bytter vakt, kommer ekstra eller går hjem – gjelder fra de er lagret.",
+         ("Endringer i vaktlisten", "/import/endringer")),
     # 3 -- how many are needed
     Rule("3.1", 3, "Grunnbemanning", "avveies",
          lambda c: ("Planen prøver å ha så mange på hver funksjon som grunnbemanningen sier, time for time. "
@@ -378,26 +393,29 @@ RULES: list[Rule] = [
          ("Avvik og tiltak", "/admin/regler/avvik#P5"), ("unplaced",)),
     # 5 -- rotation
     Rule("5.1", 5, "Når det rulleres", "info", _times, ("Rullering", "/admin/regler/rullering")),
-    Rule("5.2", 5, "Hvem som bytter", "absolutt", _swap, ("Rullering", "/admin/regler/rullering"), ("move",)),
+    Rule("5.2", 5, "Hvem som rullerer", "absolutt", _swap, ("Rullering", "/admin/regler/rullering"), ("move",)),
     Rule("5.3", 5, "Reserven", "absolutt", _reserve, ("Rullering", "/admin/regler/rullering"), ("move", "pool")),
-    Rule("5.4", 5, "De som blir", "absolutt", _stays, ("Rullering", "/admin/regler/rullering"), ("move",)),
-    Rule("5.5", 5, "Når ikke alle får byttet", "valg", _stay, ("Avvik og tiltak", "/admin/regler/avvik#P1"), ("stay",)),
+    Rule("5.4", 5, "De som ikke rullerer", "absolutt", _stays, ("Rullering", "/admin/regler/rullering"), ("move",)),
+    Rule("5.5", 5, "Når ikke alle får byttet/rullert", "valg", _stay, ("Avvik og tiltak", "/admin/regler/avvik#P1"), ("stay",)),
     # 6 -- the ansvarsvakt
-    Rule("6.1", 6, "På dagtid", "absolutt", _dk, None, ("lead",)),
-    Rule("6.2", 6, "Resten av døgnet", "avveies", _holder, ("Ansvarsvakt", "/admin/regler/ansvarsvakt"),
+    Rule("6.1", 6, "Driftskoordinatoren", "absolutt", _dk, None, ("lead",)),
+    Rule("6.2", 6, "Når ingen driftskoordinator er på jobb", "avveies", _holder, ("Ansvarsvakt", "/admin/regler/ansvarsvakt"),
          ("ansvar_gap", "ansvar_holder")),
     Rule("6.3", 6, "Hvor ansvarsvakten står", "avveies", _post, ("Ansvarsvakt", "/admin/regler/ansvarsvakt"),
          ("ansvar_fallback",)),
     Rule("6.4", 6, "Når ingen av de planlagte kan", "info", _chain),
     # 7 -- heavy work
-    Rule("7.1", 7, "Hvor tungt arbeidet er", "info", _intensity, ("Tungt arbeid", "/admin/regler/tungt-arbeid")),
-    Rule("7.2", 7, "Grense per uke", "valg", _cap, ("Tungt arbeid", "/admin/regler/tungt-arbeid"), ("cap",)),
-    Rule("7.3", 7, "Mål per uke", "valg", _target, ("Tungt arbeid", "/admin/regler/tungt-arbeid"),
+    Rule("7.1", 7, "Hvor tungt arbeidet er", "info", _intensity, ("Arbeidsbelastning", "/admin/regler/arbeidsbelastning")),
+    Rule("7.2", 7, "Grense per uke", "valg", _cap, ("Arbeidsbelastning", "/admin/regler/arbeidsbelastning"), ("cap",)),
+    Rule("7.3", 7, "Mål per uke", "valg", _target, ("Arbeidsbelastning", "/admin/regler/arbeidsbelastning"),
          ("target", "target_first")),
-    Rule("7.4", 7, "Jevn fordeling", "avveies", _balance, ("Tungt arbeid", "/admin/regler/tungt-arbeid"), ("balance",)),
+    Rule("7.4", 7, "Jevn fordeling", "avveies", _balance, ("Arbeidsbelastning", "/admin/regler/arbeidsbelastning"), ("balance",)),
     # 8 -- when not everything fits
-    Rule("8.1", 8, "Nytt forslag for en dag som er planlagt", "avveies",
-         lambda c: "Lager du forslag på nytt, flytter planleggeren helst ikke dem som allerede står greit.",
+    Rule("8.1", 8, "Nytt forslag for en dag som er planlagt", "valg",
+         lambda c: ("«Nytt forslag» for en dag som er planlagt beholder det som fortsatt fungerer: ansatte som "
+                    "fortsatt kan stå der de står – de er på jobb, er kvalifisert, og ingen regel brytes – blir stående, "
+                    "med mindre en flytting gjør planen bedre, for eksempel fyller et hull. «Lag hele planen på nytt» "
+                    "starter uten hensyn til planen som er der. Låste plasseringer beholdes i begge tilfeller."),
          None, ("churn",)),
     Rule("8.2", 8, "Avvik og tiltak", "valg",
          lambda c: "Hva planleggeren gjør i bestemte situasjoner, og hva som varsles, velger du under Avvik og tiltak.",
@@ -432,6 +450,13 @@ def _as_minutes(weight: float) -> str:
     return f"{max(minutes, 1)} minutt{'er' if minutes != 1 else ''}"
 
 
+def _times_short(weight: float) -> str:
+    """Weight as a multiple of the yardstick: «× 1,5», «× 0,4»."""
+    x = weight / evaluate.WEIGHTS["short"]
+    text = f"{x:.2f}".rstrip("0").rstrip(".") if x < 0.1 else f"{x:.1f}".rstrip("0").rstrip(".")
+    return "× " + text.replace(".", ",")
+
+
 def ladder(c: dict) -> list[dict]:
     """The considerations from the most to the least important, each as long
     as a bar, with what it weighs in minutes with one too few."""
@@ -447,11 +472,19 @@ def ladder(c: dict) -> list[dict]:
     rows = []
     for key, label in sorted(LADDER, key=lambda kv: -w[kv[0]]):
         rows.append({"key": key, "label": labels.get(key) or label, "weight": w[key], "width": round(w[key] / top * 100, 1),
+                     "times": _times_short(w[key]), "baseline": key == "short",
                      "same_as": ("Alt annet sammenlignes med denne" if key == "short" else
-                             f"Veier like mye som {_as_minutes(w[key])} med én for lite")})
+                             f"Som {_as_minutes(w[key])} med én for lite")})
     rows.append({"key": "balance", "label": "Tungt arbeid fordeles jevnt", "weight": w["balance"],
-                 "width": round(w["balance"] / top * 100, 1), "same_as": "Avgjør bare mellom ellers like valg"})
+                 "width": round(w["balance"] / top * 100, 1), "times": None, "baseline": False,
+                 "same_as": "Avgjør bare mellom ellers like valg"})
     return rows
+
+
+def baseline_pos() -> float:
+    """Where the yardstick («en time med én for lite») ends on the ladder, in %."""
+    top = max(evaluate.WEIGHTS[k] for k, _ in LADDER)
+    return round(evaluate.WEIGHTS["short"] / top * 100, 1)
 
 
 # --------------------------------------------------------------- the model
@@ -464,7 +497,7 @@ def model(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
                   "text": r.text(c), "edit": r.edit} for r in RULES if r.family == number]
         edits = list(dict.fromkeys(r["edit"] for r in rules if r["edit"]))
         families.append({"number": number, "name": name, "lead": lead, "rules": rules, "edits": edits})
-    return {"families": families, "context": c, "ladder": ladder(c), "figures": figures(conn, c),
+    return {"families": families, "context": c, "ladder": ladder(c), "baseline": baseline_pos(), "figures": figures(conn, c),
             "grid": [{"name": f["name"], "zone_id": f["zone_id"],
                       "modes": [c["modes"][(f["function_id"], g)] for g in service.MODE_GROUPS]} for f in c["grid"]],
             "grid_groups": ["Dagvakt", "Mellomvakt", "Aftenvakt", "Natt", "Helg"]}
@@ -536,30 +569,51 @@ def figures(conn: sqlite3.Connection, c: dict) -> dict:
         diagram.append({"zone_id": z, "name": c["zones"].get(z, z), "posts": posts,
                         "all_rotate": all(p["role"] == "roterer" for p in posts)})
 
-    # the ansvarsvakt through a weekday
-    ansvar = []
+    # the ansvarsvakt through a weekday – with and without a driftskoordinator (R32)
     lead_codes = [code for codes in c["lead"].values() for code in codes]
     dk = next((dict(r) for r in conn.execute("SELECT code, start, end FROM shift_codes WHERE code IN (%s) ORDER BY code"
                                              % ",".join("?" * len(lead_codes)), lead_codes)), None) if lead_codes else None
-    evening, night = shifts.get("senvakt"), shifts.get("nattevakt")
+    day, evening, night = shifts.get("tidligvakt"), shifts.get("senvakt"), shifts.get("nattevakt")
     first = next((service.label_in_zone(c["names"][f], c["zones"].get(c["functions"][f]["zone_id"], ""))
                   for f, r in sorted(c["ansvar_posts"].items(), key=lambda x: x[1])), "")
-    if dk:
-        ansvar.append({**_bar(dk["start"], dk["end"]), "label": "Driftskoordinator", "short": "DK", "kind": "dk"})
-    if evening and "senvakt" in c["ansvar_groups"]:
-        start = dk["end"] if dk else evening["start"]
-        ansvar.append({**_bar(start, evening["end"]), "label": f"En på aftenvakt, som står på {first} hele vakten"
-                       if first else "En på aftenvakt", "short": "Aftenvakt", "kind": "holder"})
-    if night:
-        start = evening["end"] if evening else night["start"]
-        ansvar.append({**_bar(start, night["end"]), "label": "En av dem på nattevakt", "short": "Nattevakt", "kind": "chain"})
+    on_post = f", på {first} hele vakten" if first else ""
 
-    # heavy work through the day
+    def tail(start_after: str | None) -> list:
+        out = []
+        if evening and "senvakt" in c["ansvar_groups"]:
+            out.append({**_bar(start_after or evening["start"], evening["end"]), "label": f"En på aftenvakt{on_post}",
+                        "short": "Aftenvakt", "kind": "holder"})
+        if night and "nattevakt" in c["ansvar_groups"]:
+            start = evening["end"] if evening else night["start"]
+            out.append({**_bar(start, night["end"]), "label": "En av dem på nattevakt", "short": "Nattevakt",
+                        "kind": "chain"})
+        return out
+
+    ansvar = []
+    if dk:
+        ansvar.append({"label": "Med driftskoordinator", "bars": [
+            {**_bar(dk["start"], dk["end"]), "label": "Driftskoordinatoren", "short": "Driftskoordinator", "kind": "dk"},
+            *tail(dk["end"])]})
+    if day and "tidligvakt" in c["ansvar_groups"]:
+        ansvar.append({"label": "Uten driftskoordinator", "bars": [
+            {**_bar(day["start"], day["end"]), "label": f"En på dagvakt{on_post}", "short": "Dagvakt", "kind": "holder"},
+            *tail(day["end"])]})
+
+    # heavy work through the day, zone by zone
     heavy = []
     for r in c["intensity"]:
-        heavy.append({"name": place(c, r["function_id"]), **_bar(r["start"], r["end"]),
-                      "level": "full" if r["intensity"] >= 1 else "moderat"})
+        z = c["functions"].get(r["function_id"], {}).get("zone_id")
+        group = next((g for g in heavy if g["zone_id"] == z), None)
+        if group is None:
+            group = {"zone_id": z, "name": c["zones"].get(z, z), "rows": []}
+            heavy.append(group)
+        name = service.label_in_zone(c["names"].get(r["function_id"], r["function_id"]), c["zones"].get(z, ""))
+        row = next((x for x in group["rows"] if x["name"] == name), None)
+        if row is None:
+            row = {"name": name, "bars": []}
+            group["rows"].append(row)
+        row["bars"].append({**_bar(r["start"], r["end"]), "level": "full" if r["intensity"] >= 1 else "moderat"})
 
-    ticks = [{"pos": _pos(f"{h:02d}:00"), "label": f"{h:02d}"} for h in (7, 10, 13, 16, 19, 22, 1, 4)]
-    ticks.append({"pos": 100.0, "label": "07"})
+    ticks = [{"pos": _pos(f"{(DAY_START + i) % 24:02d}:00"), "label": f"{(DAY_START + i) % 24:02d}"} for i in range(24)]
+    ticks.append({"pos": 100.0, "label": f"{DAY_START:02d}"})
     return {"timeline": timeline, "diagram": diagram, "ansvar": ansvar, "heavy": heavy, "ticks": ticks}

@@ -237,6 +237,20 @@ def parse_cell(raw: str) -> tuple[str | None, str | None, str | None, str | None
     return (*interpret(raw), None)
 
 
+def with_star(raw: str) -> str | None:
+    """The cell's code with a trailing «*» kept (R32). A star normally means
+    paid lunch (Q37) and is dropped – but a code may itself end in «*», and
+    then the list decides: the caller uses this when it knows the code."""
+    cell = ", ".join(p.strip() for p in raw.split(",") if p.strip() and p.strip().upper() != "M")
+    match = PARTIAL.match(cell)
+    rest = match.group("rest") if match and match.group("rest").strip() else cell
+    parts = [p.strip() for p in rest.split(",") if p.strip()]
+    if len(parts) != 1:
+        return None
+    base = parts[0].partition("/")[0].strip().upper()
+    return base if base.endswith("*") else None
+
+
 def generic_partial(raw: str) -> str:
     """What the app keeps of a partial-leave cell: the shift, not the leave
     code (R19) – «A (PLB)» becomes «A (permisjon)»."""
@@ -249,6 +263,9 @@ def without_leave_codes(raw: str, codes: dict) -> str:
     """A cell as the app may keep it (R19): a leave/absence code becomes
     «fravær»/«permisjon», a known one in parentheses «(permisjon)»."""
     code, _, problem, leave = parse_cell(raw)
+    starred = with_star(raw)
+    if starred and starred in codes:
+        code = starred
     if not problem and code in codes and codes[code]["kind"] in LEAVE_KINDS:
         return "permisjon" if codes[code]["kind"] == "permisjon" else "fravær"
     if leave and leave in codes and codes[leave]["kind"] in LEAVE_KINDS:
@@ -682,6 +699,9 @@ class Rebuild:
                                 "to rader har vakt samme dag (D80)", source, 0))
                 continue
             code, end_override, problem, leave = parse_cell(raw)
+            starred = with_star(raw)
+            if starred and starred in codes:            # a code that ends in «*» itself (R32)
+                code = starred
             raw = without_leave_codes(raw, codes)       # what the app keeps (R19)
             if code is None and problem is None:
                 continue                       # only overtime (M): no shift (Q34)

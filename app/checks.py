@@ -133,8 +133,25 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
         "SELECT COUNT(*) FROM assignments WHERE plan_date = ?", (date_str,)
     ).fetchone()[0]
 
+    # Shifts held out of the plan because they can't be read (an unknown code,
+    # a time not yet entered …) – never let a day look fine without them (R32).
+    held = list(conn.execute(
+        """SELECT p.reason, p.fixable, e.display_name FROM roster_pending p
+           JOIN employees e ON e.employee_id = p.employee_id WHERE p.date = ? ORDER BY e.display_name""", (date_str,)))
+    if held:
+        waiting = [r["display_name"] for r in held if r["fixable"]]
+        blocked = [r for r in held if not r["fixable"]]
+        if blocked:
+            findings.append({"level": "alert", "kind": "held", "date": plan_date,
+                             "text": f"Holdes utenfor planen fordi vakten ikke kan leses: "
+                                     + "; ".join(f"{r['display_name']} ({r['reason'].split(' – ')[0]})" for r in blocked)
+                                     + ". Avklar under Administrasjon → Vaktkoder."})
+        if waiting:
+            findings.append({"level": "warn", "kind": "held_time", "date": plan_date,
+                             "text": f"Mangler tid, så de står ikke i planen: {', '.join(waiting)}. "
+                                     "Angi tiden under Vakter uten tid."})
     if not roster:
-        return findings  # nothing rostered: nothing to check
+        return findings  # nothing rostered: nothing more to check
     if not assignment_count and plan is None:      # a weekend plan may hold only the ansvarsvakt
         findings.append({"level": "warn", "kind": "no_plan", "date": plan_date,
                          "text": "Ingen plan er laget for dagen."})

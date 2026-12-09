@@ -6,7 +6,11 @@
     <button class="btn" type="button" data-op="angre" {% if not undo %}disabled{% endif %}
             title="{% if undo %}Angre: {{ undo }}{% else %}Ingenting å angre{% endif %}">↶ Angre{% if undo %} <span class="pe-undo">{{ undo }}</span>{% endif %}</button>
     {% if has_roster %}<button class="btn secondary" type="button" data-op="forslag"
-            data-confirm="Lage et nytt forslag for dagen? Låste plasseringer (🔒) beholdes. Kan angres.">Nytt forslag</button>{% endif %}
+            title="Fyller hull og retter det som ikke går opp. De som står på en plass som fortsatt fungerer, blir stående, og låste plasseringer (🔒) beholdes."
+            data-confirm="Lage et nytt forslag? Det som fortsatt fungerer, beholdes – de som står på en plass som fortsatt passer, blir stående med mindre en flytting gjør planen bedre. Låste plasseringer (🔒) beholdes. Kan angres.">Nytt forslag</button>
+      <button class="btn secondary small pe-fresh" type="button" data-op="forslag-alt"
+            title="Lager hele dagen på nytt uten hensyn til planen som er der nå. Bare låste plasseringer (🔒) beholdes."
+            data-confirm="Lage HELE planen på nytt?&#10;&#10;Alle plasseringer som ikke er låst (🔒), lages på nytt – også endringer du har gjort for hånd. Kan angres med «Angre».">Lag hele planen på nytt</button>{% endif %}
     {% if g.ansvar %}<button class="btn secondary" type="button" data-op="ansvar-forslag"
             data-confirm="Sette opp ansvarsvakten etter reglene igjen? Det du har valgt selv forsvinner. Kan angres.">Ansvarsvakt etter reglene</button>{% endif %}
     <span class="pe-legend muted small">

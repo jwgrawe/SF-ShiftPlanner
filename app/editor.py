@@ -282,12 +282,16 @@ def set_lock(conn: sqlite3.Connection, date: dt.date, employee_id: str, locked: 
             else f"{name} er låst opp – et nytt forslag kan flytte personen.")
 
 
-def repropose(conn: sqlite3.Connection, date: dt.date) -> str:
-    """A new proposal for the day; locked placements stay (D22). Undoable."""
+def repropose(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> str:
+    """A new proposal for the day (D152). Normally it keeps what still works –
+    people stay where they are unless moving them makes the plan better;
+    `fresh` makes the whole plan again. Locked placements stay (D22). Undoable."""
     with conn:
-        _remember(conn, date, "Nytt forslag")
-    planner.suggest_day(conn, date)
-    return "Nytt forslag laget – låste plasseringer er beholdt."
+        _remember(conn, date, "Hele planen på nytt" if fresh else "Nytt forslag")
+    planner.suggest_day(conn, date, fresh=fresh)
+    if fresh:
+        return "Hele planen er laget på nytt – bare låste plasseringer er beholdt."
+    return "Nytt forslag laget – det som fortsatt fungerer, er beholdt, og låste plasseringer står."
 
 
 # ------------------------------------------------------------------ absences (R29/E)

@@ -67,6 +67,8 @@ def import_seed(conn: sqlite3.Connection, people: bool = True) -> dict[str, int]
         [(r["function_id"], r["start"], r["end"], float(r["intensity"]), r["notes"])
          for r in read_csv("function_intensity.csv")],
     )
+    from app import workload
+    workload.apply_overrides(conn)            # functions changed under Arbeidsbelastning keep their profile (D151)
 
     counts["staffing_demand"] = seed_staffing(conn)
 

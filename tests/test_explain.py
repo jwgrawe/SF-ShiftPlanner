@@ -71,6 +71,14 @@ class ExplainTest(unittest.TestCase):
         self.assertEqual(s["parts"][0]["text"], "Ingen regler er brutt")
         self.assertIsNone(explain.summary(self.conn, self.day + dt.timedelta(days=60)))
 
+    def test_a_fresh_plan_ignores_the_old_one_but_keeps_locks(self):
+        from app import editor, problem as problem_mod
+        self.assertTrue(problem_mod.build(self.conn, self.day).previous)
+        self.assertEqual(problem_mod.build(self.conn, self.day, fresh=True).previous, {})
+        text = editor.repropose(self.conn, self.day, fresh=True)
+        self.assertIn("Hele planen er laget på nytt", text)
+        self.assertEqual(editor.last_edit(self.conn, self.day), "Hele planen på nytt")
+
     def test_route(self):
         from tests.test_access import call
         e = next(iter(planner.day_shifts(self.conn, self.day)))

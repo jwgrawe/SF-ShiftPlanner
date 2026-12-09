@@ -125,7 +125,7 @@ def _dt(date: dt.date, value: str, after: dt.datetime | None = None) -> dt.datet
     return t
 
 
-def build(conn: sqlite3.Connection, date: dt.date) -> DayProblem:
+def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayProblem:
     from app import planner                      # day_shifts, plan_structure, load_demand, swap_maps
 
     date_str = date.isoformat()
@@ -206,7 +206,7 @@ def build(conn: sqlite3.Connection, date: dt.date) -> DayProblem:
             continue
         if r["locked"]:
             locked[half.key] = (r["function_id"], r["worktable_id"])
-        else:
+        elif not fresh:                       # «lag hele planen på nytt»: no regard for the old one (D152)
             previous[half.key] = r["function_id"]
 
     # heavy work (D110): this week's heavy days, and the exposure share over the window

@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "_macros.html" import data_nav %}
 {% block title %}Vakter uten fast tid – SF-Planlegger{% endblock %}
 {% block content %}
-<p><a href="/import">&larr; Datagrunnlag</a></p>
 <h1>Vakter uten fast tid</h1>
+{{ data_nav("ukjente") }}
 <p class="intro">Koder uten fast tid – typisk <code>DX</code> og <code>AX</code> fra vikarenheten – og vakter med
 <strong>delvis permisjon</strong> («A (permisjon)»: vakten er kortet ned, men eksporten sier ikke hvordan). Appen kan ikke
 vite når vakten er, så den holdes utenfor planen til du angir tiden. Skriv tiden (<kbd>8</kbd>, <kbd>830</kbd>,
@@ -16,8 +17,14 @@ trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vakt
 <div class="uk-summary">
   {% if open %}
     <span class="uk-big">{{ open }}</span> vakt{{ "er" if open != 1 }} mangler tid
+  {% elif blocked %}
+    Alle vakter som venter på tid, har fått tid.
   {% else %}
     <span class="uk-done">✓</span> Alle vakter uten fast tid har fått tid.
+  {% endif %}
+  {% if blocked %}
+    <span class="uk-blocked">{{ blocked }} vakt{{ "er" if blocked != 1 }} kan ikke få tid før koden er avklart –
+      se <a href="/admin/vaktkoder">Administrasjon → Vaktkoder</a>.</span>
   {% endif %}
   <span class="muted small">
     {% if show_past %}<a href="/import/ukjente">Skjul tidligere</a>

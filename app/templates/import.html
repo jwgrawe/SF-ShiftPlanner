@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% from "_macros.html" import log_panel, finding_item %}
+{% from "_macros.html" import data_nav, log_panel, finding_item %}
 {% block title %}Datagrunnlag – SF-Planlegger{% endblock %}
 {% block content %}
 <h1>Datagrunnlag</h1>
+{{ data_nav("import") }}
 
 {% if is_demo() %}
   <p class="note">Demo-modus: vaktlisten er generert, og import av turnus og ukeplan er slått av.

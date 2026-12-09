@@ -226,17 +226,21 @@ def redo_changed_drafts(conn: sqlite3.Connection, today: dt.date, touched: set[s
 ENGINE = "optimal"          # "optimal" (D140) or "greedy" (the step-by-step filler below, the fallback)
 
 
-def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag") -> int:
+def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag", fresh: bool = False) -> int:
     """(Re)generate the suggestion for one day. Locked assignments are kept
     and planned around; all other assignments for the day are replaced.
     Returns the number of assignments written (locked ones excluded).
 
     The optimiser (app.optimiser, D140) when HiGHS (highspy) is installed; otherwise –
-    or if it finds no solution – the step-by-step planner."""
+    or if it finds no solution – the step-by-step planner.
+
+    By default the new proposal keeps people where the earlier one had them
+    unless moving them makes the plan better (D152); `fresh` plans the day as
+    if there were no earlier proposal. Locked placements are kept either way."""
     from app import applog, optimiser, problem as problem_mod
     if ENGINE == "optimal" and optimiser.available():
         try:
-            day = problem_mod.build(conn, date)
+            day = problem_mod.build(conn, date, fresh=fresh)
             placement = optimiser.solve(day)
             if placement is not None:
                 return _write_placement(conn, date, day, placement, source)

@@ -151,6 +151,36 @@ class DemoModePagesTest(Sweep, unittest.TestCase):
         db.set_mode(mode)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_every_page_can_be_reached_from_the_menus(self):
+        """R32: every page is found by clicking from the start page – through the
+        top menu, the section tabs and the sub-tabs – not only through a link in
+        a text. Pages behind a section's sub-tabs must be in those sub-tabs."""
+        import re
+        from urllib.parse import urlsplit
+        from tests.test_access import call
+        not_pages = {"/openapi.json", "/logginn", "/loggut", "/rot", "/tavle", "/tavle/av",   # login, kiosk
+                     "/plan/dag/hvorfor",                                                    # JSON for the editor
+                     "/plan/dag/rutenett", "/admin/regler/tungt-arbeid"}                      # old addresses → redirect
+        menus = re.compile(r'<nav[^>]*>(.*?)</nav>', re.S)
+        reached, queue, visited = set(), ["/"], set()
+        while queue:
+            url = queue.pop(0)
+            if url in visited:
+                continue
+            visited.add(url)
+            status, headers, body, _ = call("GET", url)
+            if status != 200 or "text/html" not in ";".join(headers.get("content-type", [""])):
+                continue
+            for nav in menus.findall(body):
+                for href in re.findall(r'href="(/[^"#?]*)', nav):
+                    reached.add(href)
+                    if href not in visited:
+                        queue.append(href)
+        missing = [r for r in get_routes() if r not in reached and r not in not_pages
+                   and r not in {"/plan/ansatt", "/plan/utskrift", "/plan/uke", "/plan/dag",      # drill-down from the calendar
+                                 "/admin/vaktkoder.csv", "/admin/kompetanse/skjema.xlsx"}]  # downloads
+        self.assertEqual(missing, [], "Pages no menu leads to")
+
     def test_every_page_opens(self):
         global MON
         today = dt.date.today()

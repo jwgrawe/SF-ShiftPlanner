@@ -1,6 +1,155 @@
 {% extends "admin_base.html" %}
-{% from "_macros.html" import log_panel %}
+{% from "_macros.html" import log_panel, rules_nav %}
+{# ------------------------------------------------------------ figures (drawn from the current settings) #}
+{% macro ticks() %}<div class="rb-ticks">{% for t in figures.ticks %}<span style="left: {{ t.pos }}%">{{ t.label }}</span>{% endfor %}</div>{% endmacro %}
+{% macro hourlines() %}<div class="rb-hourlines" aria-hidden="true">{% for t in figures.ticks %}<i style="left: {{ t.pos }}%"></i>{% endfor %}</div>{% endmacro %}
+
+{% macro fig_grid() %}
+  <figure class="rb-figure">
+    <figcaption>Slik er det satt opp nå</figcaption>
+    <div class="tablewrap"><table class="rb-grid">
+      <thead><tr><th>Funksjon</th>{% for g in grid_groups %}<th>{{ g }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for f in grid %}
+        <tr><th><span class="badge {{ f.zone_id }} bm-zonedot" aria-hidden="true"></span>{{ f.name }}</th>
+          {% for m in f.modes %}<td><span class="rb-mode {{ m }}">{{ "Navngis" if m == "navngitt" else "Etter behov" }}</span></td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </figure>
+{% endmacro %}
+
+{% macro fig_diagram() %}
+  <figure class="rb-figure">
+    <figcaption>Hva hver funksjon gjør ved rulleringen</figcaption>
+    <div class="rb-zones">
+      {% for z in figures.diagram %}
+        {% if not loop.first %}
+          {% set prev = figures.diagram[loop.index0 - 1] %}
+          {% set left_roles = prev.posts|map(attribute="role")|list %}
+          {% set right_roles = z.posts|map(attribute="role")|list %}
+          {% if ("roterer" in left_roles and "reserve" in right_roles) or ("reserve" in left_roles and "roterer" in right_roles) %}
+            <div class="rb-link swap"><span aria-hidden="true">⇄</span>bytter ved<br>rulleringen</div>
+          {% else %}
+            <div class="rb-link none"><span aria-hidden="true">·</span>bare via<br>reserven</div>
+          {% endif %}
+        {% endif %}
+        <div class="rb-zone z-{{ z.zone_id }}">
+          <h4>{{ z.name }}</h4>
+          {% for p in z.posts %}
+            <div class="rb-post r-{{ p.role }}">
+              <span>{{ p.name }}</span>
+              <span class="rb-role">{% if p.role == "roterer" %}bytter{% elif p.role == "reserve" %}bytter (reserve){% elif p.role == "fast" %}{{ p.note }}{% else %}blir{% endif %}</span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+    <p class="rb-note"><strong>bytter</strong> = går til reserven ved rulleringen · <strong>bytter (reserve)</strong> = tar
+      plassene deres, og fyller funksjoner som trenger flere · <strong>blir</strong> = samme funksjon hele vakten</p>
+  </figure>
+{% endmacro %}
+
+{% macro fig_rotation() %}
+  <figure class="rb-figure">
+    <figcaption>Når det rulleres – en vanlig hverdag</figcaption>
+    <div class="rb-timeline">
+      {{ ticks() }}
+      {% for row in figures.timeline %}
+        <div class="rb-tlrow">
+          <div class="rb-tllabel">{{ row.label }}
+            <span class="rb-tlsub">{{ row.code }} {{ row.start }}–{{ row.end }}{% if row.split %} · rullerer kl. {{ row.time }}{% endif %}</span></div>
+          <div class="rb-track">{{ hourlines() }}
+            {% if row.split %}
+              <div class="rb-bar before" style="left: {{ row.left }}%; width: {{ row.split - row.left }}%">før</div>
+              <div class="rb-bar after" style="left: {{ row.split }}%; width: {{ row.left + row.width - row.split }}%">etter</div>
+              <div class="rb-split" style="left: {{ row.split }}%"></div>
+            {% else %}
+              <div class="rb-bar still" style="left: {{ row.left }}%; width: {{ row.width }}%">ingen rullering</div>
+            {% endif %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    <p class="rb-note">Vaktene er de mest brukte vaktkodene i hver vaktgruppe. Tidene følger vaktkodene og rulleringstidspunktene.</p>
+  </figure>
+{% endmacro %}
+
+{% macro fig_ansvar() %}
+  {% if figures.ansvar %}
+  <figure class="rb-figure">
+    <figcaption>Hvem som har ansvarsvakten – en vanlig hverdag</figcaption>
+    <div class="rb-timeline">
+      {{ ticks() }}
+      {% for row in figures.ansvar %}
+        <div class="rb-tlrow">
+          <div class="rb-tllabel">{{ row.label }}</div>
+          <div class="rb-track tall">{{ hourlines() }}
+            {% for b in row.bars %}
+              <div class="rb-bar a-{{ b.kind }}" style="left: {{ b.left }}%; width: {{ b.width }}%" title="{{ b.start }}–{{ b.end }} {{ b.label }}">{{ b.short }}</div>
+            {% endfor %}
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    <ul class="rb-keys">
+      {% for row in figures.ansvar %}{% for b in row.bars %}{% if loop.first or row.label == figures.ansvar[0].label %}
+        <li><span class="rb-key a-{{ b.kind }}"></span><strong>{{ b.start }}–{{ b.end }}</strong> {{ b.label }}{% if b.kind != "dk" and row.label != figures.ansvar[0].label %} <span class="muted">(uten driftskoordinator)</span>{% endif %}</li>
+      {% endif %}{% endfor %}{% endfor %}
+    </ul>
+  </figure>
+  {% endif %}
+{% endmacro %}
+
+{% macro fig_heavy() %}
+  {% if figures.heavy %}
+  <figure class="rb-figure">
+    <figcaption>Når arbeidet regnes som tungt</figcaption>
+    <div class="rb-timeline">
+      {{ ticks() }}
+      {% for z in figures.heavy %}
+        <div class="rb-zonegroup z-{{ z.zone_id }}">
+          <div class="rb-zonelabel">{{ z.name }}</div>
+          {% for row in z.rows %}
+            <div class="rb-tlrow">
+              <div class="rb-tllabel">{{ row.name }}</div>
+              <div class="rb-track">{{ hourlines() }}
+                {% for b in row.bars %}<div class="rb-bar h-{{ b.level }}" style="left: {{ b.left }}%; width: {{ b.width }}%" title="{{ b.start }}–{{ b.end }}">{{ "tungt" if b.level == "full" else "moderat" }}</div>{% endfor %}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+    <p class="rb-note"><span class="rb-key h-full"></span>tungt · <span class="rb-key h-moderat"></span>moderat tungt ·
+      resten av døgnet og alle andre funksjoner regnes som vanlig arbeid.</p>
+  </figure>
+  {% endif %}
+{% endmacro %}
+
+{% macro fig_ladder() %}
+  <figure class="rb-figure">
+    <figcaption>Hva som veier mest – lengst strek er viktigst å unngå</figcaption>
+    <div class="rb-ladder" style="--base: {{ baseline }}%">
+      <div class="rb-lrow rb-lhead"><span></span><span class="rb-ltrack-head">Vekt</span><span class="rb-ltimes">Forhold</span><span></span></div>
+      {% for row in ladder %}
+        <div class="rb-lrow{% if row.baseline %} baseline{% endif %}">
+          <span class="rb-llabel">{{ row.label }}{% if row.baseline %} <span class="rb-basetag">målestokk</span>{% endif %}</span>
+          <span class="rb-ltrack"><span class="rb-lbar" style="width: {{ row.width }}%"></span><i class="rb-lbase" aria-hidden="true"></i></span>
+          <span class="rb-ltimes">{{ row.times or "–" }}</span>
+          <span class="rb-lnote">{{ row.same_as }}</span>
+        </div>
+      {% endfor %}
+    </div>
+    <p class="rb-note">Den stiplede streken er målestokken: én time med én for lite. «× 0,4» betyr at hensynet veier 0,4
+      ganger så mye. Planleggeren legger sammen alt som ikke går opp i en plan, vektet slik, og velger planen med
+      lavest sum. Rekkefølgen kan ikke endres direkte, men flere av valgene under
+      <a href="/admin/regler/avvik">Avvik og tiltak</a> flytter hensyn opp eller ned.</p>
+  </figure>
+{% endmacro %}
+
 {% block admin_content %}
+{{ rules_nav("oversikt") }}
 {# «Slik planlegges en dag» (R31, D148): every rule, written from the current settings (app/rulebook.py). #}
 <div class="rb">
 <header class="rb-head">
@@ -29,6 +178,8 @@
     {% endif %}
   </div>
 
+  {% if fam.number == 7 %}{{ fig_heavy() }}{% endif %}
+
   <ul class="rb-rules">
     {% for r in fam.rules %}
       <li class="rb-rule" id="regel-{{ r.id }}">
@@ -41,123 +192,10 @@
     {% endfor %}
   </ul>
 
-  {# ---------------------------------------------------------- figures #}
-  {% if fam.number == 4 %}
-    <figure class="rb-figure">
-      <figcaption>Slik er det satt opp nå</figcaption>
-      <div class="tablewrap"><table class="rb-grid">
-        <thead><tr><th>Funksjon</th>{% for g in grid_groups %}<th>{{ g }}</th>{% endfor %}</tr></thead>
-        <tbody>
-        {% for f in grid %}
-          <tr><th><span class="badge {{ f.zone_id }} bm-zonedot" aria-hidden="true"></span>{{ f.name }}</th>
-            {% for m in f.modes %}<td><span class="rb-mode {{ m }}">{{ "Navngis" if m == "navngitt" else "Etter behov" }}</span></td>{% endfor %}</tr>
-        {% endfor %}
-        </tbody>
-      </table></div>
-    </figure>
-
-  {% elif fam.number == 5 %}
-    <figure class="rb-figure">
-      <figcaption>Hva hver funksjon gjør ved rulleringen</figcaption>
-      <div class="rb-zones">
-        {% for z in figures.diagram %}
-          {% if not loop.first %}
-            {% set prev = figures.diagram[loop.index0 - 1] %}
-            {% set left_roles = prev.posts|map(attribute="role")|list %}
-            {% set right_roles = z.posts|map(attribute="role")|list %}
-            {% if ("roterer" in left_roles and "reserve" in right_roles) or ("reserve" in left_roles and "roterer" in right_roles) %}
-              <div class="rb-link swap"><span aria-hidden="true">⇄</span>bytter ved<br>rulleringen</div>
-            {% else %}
-              <div class="rb-link none"><span aria-hidden="true">·</span>bare via<br>reserven</div>
-            {% endif %}
-          {% endif %}
-          <div class="rb-zone z-{{ z.zone_id }}">
-            <h4>{{ z.name }}</h4>
-            {% for p in z.posts %}
-              <div class="rb-post r-{{ p.role }}">
-                <span>{{ p.name }}</span>
-                <span class="rb-role">{% if p.role == "roterer" %}bytter{% elif p.role == "reserve" %}reserve{% elif p.role == "fast" %}{{ p.note }}{% else %}blir{% endif %}</span>
-              </div>
-            {% endfor %}
-          </div>
-        {% endfor %}
-      </div>
-      <p class="rb-note"><strong>bytter</strong> = går til reserven ved rulleringen · <strong>reserve</strong> = tar plassene
-        deres, og fyller funksjoner som trenger flere · <strong>blir</strong> = samme funksjon hele vakten</p>
-    </figure>
-
-    <figure class="rb-figure">
-      <figcaption>Når det rulleres – en vanlig hverdag</figcaption>
-      <div class="rb-timeline">
-        <div class="rb-ticks">{% for t in figures.ticks %}<span style="left: {{ t.pos }}%">{{ t.label }}</span>{% endfor %}</div>
-        {% for row in figures.timeline %}
-          <div class="rb-tlrow">
-            <div class="rb-tllabel">{{ row.label }}
-              <span class="rb-tlsub">{{ row.code }} {{ row.start }}–{{ row.end }}{% if row.split %} · rullerer kl. {{ row.time }}{% endif %}</span></div>
-            <div class="rb-track">
-              {% if row.split %}
-                <div class="rb-bar before" style="left: {{ row.left }}%; width: {{ row.split - row.left }}%">før</div>
-                <div class="rb-bar after" style="left: {{ row.split }}%; width: {{ row.left + row.width - row.split }}%">etter</div>
-                <div class="rb-split" style="left: {{ row.split }}%"></div>
-              {% else %}
-                <div class="rb-bar still" style="left: {{ row.left }}%; width: {{ row.width }}%">ingen rullering</div>
-              {% endif %}
-            </div>
-          </div>
-        {% endfor %}
-      </div>
-    </figure>
-
-  {% elif fam.number == 6 and figures.ansvar %}
-    <figure class="rb-figure">
-      <figcaption>Hvem som har ansvarsvakten – en vanlig hverdag</figcaption>
-      <div class="rb-timeline">
-        <div class="rb-ticks">{% for t in figures.ticks %}<span style="left: {{ t.pos }}%">{{ t.label }}</span>{% endfor %}</div>
-        <div class="rb-tlrow">
-          <div class="rb-tllabel">Ansvarsvakt</div>
-          <div class="rb-track tall">
-            {% for b in figures.ansvar %}
-              <div class="rb-bar a-{{ b.kind }}" style="left: {{ b.left }}%; width: {{ b.width }}%">{{ b.short }}</div>
-            {% endfor %}
-          </div>
-        </div>
-      </div>
-      <ul class="rb-keys">
-        {% for b in figures.ansvar %}<li><span class="rb-key a-{{ b.kind }}"></span><strong>{{ b.start }}–{{ b.end }}</strong> {{ b.label }}</li>{% endfor %}
-      </ul>
-    </figure>
-
-  {% elif fam.number == 7 and figures.heavy %}
-    <figure class="rb-figure">
-      <figcaption>Når arbeidet regnes som tungt</figcaption>
-      <div class="rb-timeline">
-        <div class="rb-ticks">{% for t in figures.ticks %}<span style="left: {{ t.pos }}%">{{ t.label }}</span>{% endfor %}</div>
-        {% for h in figures.heavy %}
-          <div class="rb-tlrow">
-            <div class="rb-tllabel">{{ h.name }}</div>
-            <div class="rb-track"><div class="rb-bar h-{{ h.level }}" style="left: {{ h.left }}%; width: {{ h.width }}%">{{ "tungt" if h.level == "full" else "moderat" }}</div></div>
-          </div>
-        {% endfor %}
-      </div>
-    </figure>
-
-  {% elif fam.number == 8 %}
-    <figure class="rb-figure">
-      <figcaption>Hva som veier mest – lengst strek er viktigst å unngå</figcaption>
-      <div class="rb-ladder">
-        {% for row in ladder %}
-          <div class="rb-lrow">
-            <span class="rb-llabel">{{ row.label }}</span>
-            <span class="rb-ltrack"><span class="rb-lbar" style="width: {{ row.width }}%"></span></span>
-            <span class="rb-lnote">{{ row.same_as }}</span>
-          </div>
-        {% endfor %}
-      </div>
-      <p class="rb-note">Planleggeren legger sammen alt som ikke går opp i en plan, vektet slik, og velger planen med
-        lavest sum. Rekkefølgen kan ikke endres direkte, men flere av valgene under
-        <a href="/admin/regler/avvik">Avvik og tiltak</a> flytter hensyn opp eller ned.</p>
-    </figure>
-  {% endif %}
+  {% if fam.number == 4 %}{{ fig_grid() }}
+  {% elif fam.number == 5 %}{{ fig_diagram() }}{{ fig_rotation() }}
+  {% elif fam.number == 6 %}{{ fig_ansvar() }}
+  {% elif fam.number == 8 %}{{ fig_ladder() }}{% endif %}
 </section>
 {% endfor %}
 

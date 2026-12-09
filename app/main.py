@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
-from app import ansvar, applog, auth, checks, editor, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, service, shift_codes, winauth
+from app import ansvar, applog, auth, checks, editor, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, workload, service, shift_codes, winauth
 from app.hr_export import Rejected
 
 TZ = domain.TZ
@@ -461,6 +461,8 @@ async def plan_grid_change(request: Request):
                 message = editor.set_lock(conn, plan_date, who, op == "laas")
             elif op == "forslag":
                 message = editor.repropose(conn, plan_date)
+            elif op == "forslag-alt":
+                message = editor.repropose(conn, plan_date, fresh=True)
             elif op == "fravaer":
                 message = editor.register_absence(conn, plan_date, who, str(form.get("fra", "")).strip() or None,
                                                   str(form.get("til", "")).strip() or None)
@@ -1060,7 +1062,7 @@ def admin_rules(request: Request):
 RULE_PAGES = {
     "rullering": ("Rullering", "#familie-5"),
     "ansvarsvakt": ("Ansvarsvakt", "#familie-6"),
-    "tungt-arbeid": ("Tungt arbeid", "#familie-7"),
+    "arbeidsbelastning": ("Arbeidsbelastning", "#familie-7"),
     "avvik": ("Avvik og tiltak", "#familie-8"),
 }
 
@@ -1071,6 +1073,7 @@ def _rules_edit_page(request: Request, page: str):
         model = rules.overview(conn)
         model.update({"page": page, "page_title": RULE_PAGES[page][0], "back_anchor": RULE_PAGES[page][1],
                       "ansvar": rules.ansvar_model(conn), "avvik": contingency.overview(conn),
+                      "workload": workload.model(conn),
                       "log": applog.entries(conn, "regler")})
         return admin_page(request, conn, "regler", "admin_rules_edit.html", model)
     finally:
@@ -1087,9 +1090,14 @@ def admin_rules_ansvar_page(request: Request):
     return _rules_edit_page(request, "ansvarsvakt")
 
 
-@app.get("/admin/regler/tungt-arbeid", response_class=HTMLResponse)
+@app.get("/admin/regler/arbeidsbelastning", response_class=HTMLResponse)
 def admin_rules_heavy_page(request: Request):
-    return _rules_edit_page(request, "tungt-arbeid")
+    return _rules_edit_page(request, "arbeidsbelastning")
+
+
+@app.get("/admin/regler/tungt-arbeid")
+def admin_rules_heavy_old():
+    return RedirectResponse("/admin/regler/arbeidsbelastning", status_code=303)
 
 
 @app.get("/admin/regler/avvik", response_class=HTMLResponse)
@@ -1132,7 +1140,26 @@ async def admin_rules_ansvar(request: Request):
 @app.post("/admin/regler/innstillinger")
 async def admin_rules_settings(request: Request):
     form = await request.form()
-    return _rules_action(lambda conn: rules.save_settings(conn, form), "/admin/regler/tungt-arbeid")
+    return _rules_action(lambda conn: rules.save_settings(conn, form), "/admin/regler/arbeidsbelastning")
+
+
+@app.post("/admin/regler/arbeidsbelastning")
+async def admin_rules_workload(request: Request):
+    """The painted intensity grid (D151): {function: {hour: level}} as JSON."""
+    form = await request.form()
+    try:
+        changes = json.loads(str(form.get("changes") or "{}"))
+    except ValueError:
+        changes = None
+
+    def action(conn):
+        if not isinstance(changes, dict):
+            raise rules.Invalid("Fikk ikke lest endringene – last siden på nytt.")
+        try:
+            return workload.save(conn, changes)
+        except workload.Invalid as error:
+            raise rules.Invalid(str(error)) from None
+    return _rules_action(action, "/admin/regler/arbeidsbelastning#belastning")
 
 
 @app.post("/admin/regler/avvik")

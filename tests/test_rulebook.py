@@ -48,7 +48,7 @@ class CatalogueTest(unittest.TestCase):
             self.assertTrue(family["rules"], family["name"])
             for r in family["rules"]:
                 text = r["text"]
-                self.assertTrue(text and text[0].isupper() and text.endswith("."), (r["id"], text))
+                self.assertTrue(text and text.lstrip("«")[0].isupper() and text.endswith("."), (r["id"], text))
                 for bad in ("None", "  ", " ,", "{", "_"):
                     self.assertNotIn(bad, text, (r["id"], text))
 
@@ -63,10 +63,29 @@ class CatalogueTest(unittest.TestCase):
         rules.save_ansvar(self.conn, {"post_ren_arbeidsbord": "1", "post_ren_sterrad": "",
                                       "group_tidligvakt": "1", "group_senvakt": "1"})
         self.assertIn("helst på Arbeidsbord", text("6.3"))
-        self.assertIn("ikke mellomvakt, nattevakt eller helgevakt", text("6.2"))
+        self.assertIn("ikke er ført opp på mellomvakt, nattevakt eller helgevakt", text("6.2"))
         staffing.save_function_modes(self.conn, {"mode_ren_kontrollsone_nattevakt": "navngitt"})
-        self.assertIn("På nattevakt fordeles", text("4.1"))
-        self.assertIn("I helgene plasseres bare ansvarsvakten", text("4.1"))
+        self.assertIn("På nattevakt navngis bare Kontrollsone", text("4.1"))
+        self.assertIn("I helgene settes ingen på bestemte funksjoner", text("4.1"))
+
+    def test_the_rotation_text_and_figures_follow_the_settings(self):
+        """R32: nothing on the page lags behind Planregler → Rullering."""
+        model = lambda: rulebook.model(self.conn)                                   # noqa: E731
+        text = lambda rid: next(r["text"] for f in model()["families"] for r in f["rules"] if r["id"] == rid)  # noqa: E731
+        self.assertNotIn("Kontrollsone plass", text("5.2"))
+        rules.save_roles(self.conn, {"role_ren_kontrollsone": "roterer"})
+        self.assertIn("Kontrollsone", text("5.2"))
+        self.assertNotIn("Kontrollsone", text("5.4"))
+        ren = next(z for z in model()["figures"]["diagram"] if z["zone_id"] == "ren")
+        self.assertEqual(next(p["role"] for p in ren["posts"] if p["name"] == "Kontrollsone"), "roterer")
+        before = next(r for r in model()["figures"]["timeline"] if r["label"] == "Dagvakt")["split"]
+        rules.save_rotation(self.conn, {"time_tidligvakt": "12", "time_mellomvakt": "16:00", "time_senvakt": "18:00",
+                                        "time_nattevakt": "", "time_helgevakt": ""})
+        after = next(r for r in model()["figures"]["timeline"] if r["label"] == "Dagvakt")
+        self.assertGreater(after["split"], before)
+        self.assertEqual(after["time"], "12")
+        self.assertEqual([r["label"] for r in model()["figures"]["ansvar"]],
+                         ["Med driftskoordinator", "Uten driftskoordinator"])
 
     def test_the_ladder_goes_from_most_to_least_important(self):
         rows = rulebook.model(self.conn)["ladder"]
@@ -76,7 +95,7 @@ class CatalogueTest(unittest.TestCase):
         short = next(r for r in rows if r["key"] == "short")
         self.assertEqual(short["same_as"], "Alt annet sammenlignes med denne")
         excess = next(r for r in rows if r["key"] == "excess")
-        self.assertEqual(excess["same_as"], "Veier like mye som 24 minutter med én for lite")
+        self.assertEqual(excess["same_as"], "Som 24 minutter med én for lite")
 
 
 class EditPagesTest(unittest.TestCase):

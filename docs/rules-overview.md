@@ -15,8 +15,8 @@ Planregler page could look like (open it in a browser).
 (D145–D149): the five staffing switches are one grid, swap pairs are
 rotation roles, the ansvarsvakt settings are data, the catalogue
 (`app/rulebook.py`) writes every rule on Planregler («Slik planlegges en
-dag»), and the editor has «Hvorfor?» and a plan summary. Still open:
-heavy-work intensity editable in the app, the internal shift-group names,
+dag»), and the editor has «Hvorfor?» and a plan summary. Since R32 heavy-work intensity is edited in the app (Arbeidsbelastning, D151).
+Still open (see `review-backlog.md`): the internal shift-group names,
 one settings table, competency depth and demand-vs-capacity figures, and
 retiring the step-by-step planner (§4.4). The inventory below describes the
 state *before* R31.
