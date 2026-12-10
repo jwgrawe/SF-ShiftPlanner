@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import ansvar, db, demo, importer, planner, plangrid, printout, service  # noqa: E402
+from app import domain, ansvar, db, demo, importer, planner, plangrid, printout, service  # noqa: E402
 
 SHEET_KEYS = {"date", "weekday", "weekend", "published", "has_plan", "columns", "zones", "crew", "utpost",
               "ansvar", "day_info"}
@@ -29,7 +29,7 @@ TEMPLATE_NAMES = SHEET_KEYS | {"sheets", "sheet", "g", "c", "zone", "row", "peop
 
 
 def next_weekday(day: dt.date) -> dt.date:
-    while day.weekday() > 4:
+    while domain.day_kind(day) != "weekday":          # also skips public holidays
         day += dt.timedelta(days=1)
     return day
 

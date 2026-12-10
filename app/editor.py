@@ -266,10 +266,13 @@ def set_ansvar(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> str
 def reset_ansvar(conn: sqlite3.Connection, date: dt.date) -> str:
     """Back to the proposed chain: drop manual holds, plan it again."""
     with conn:
-        _remember(conn, date, "Ansvarsvakt tilbake til forslaget")
+        _remember(conn, date, "Eget valg av ansvarsvakt fjernet")
+        # the planner's own holders (not chosen by hand) stay first choice
+        prefer = {r[0] for r in conn.execute(
+            "SELECT employee_id FROM ansvar_assignments WHERE plan_date = ? AND locked = 0", (date.isoformat(),))}
         conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ?", (date.isoformat(),))
-        planner.plan_ansvar(conn, date)
-    return "Ansvarsvakten er satt opp på nytt etter reglene."
+        planner.plan_ansvar(conn, date, prefer=prefer or None)
+    return "Eget valg av ansvarsvakt er fjernet – planleggeren har valgt på nytt etter reglene."
 
 
 def set_lock(conn: sqlite3.Connection, date: dt.date, employee_id: str, locked: bool) -> str:

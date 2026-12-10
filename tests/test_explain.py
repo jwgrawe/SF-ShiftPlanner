@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import db, demo, explain, importer, planner, rulebook  # noqa: E402
+from app import domain, db, demo, explain, importer, planner, rulebook  # noqa: E402
 
 
 class ExplainTest(unittest.TestCase):
@@ -29,7 +29,7 @@ class ExplainTest(unittest.TestCase):
         conn.execute("PRAGMA foreign_keys = ON")
         demo.ensure(conn)
         cls.day = dt.date.today() + dt.timedelta(days=2)
-        while cls.day.weekday() > 4:
+        while domain.day_kind(cls.day) != "weekday":      # also skips public holidays
             cls.day += dt.timedelta(days=1)
         planner.suggest_day(conn, cls.day)
         conn.close()

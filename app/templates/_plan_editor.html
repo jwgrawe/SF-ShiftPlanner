@@ -11,8 +11,9 @@
       <button class="btn secondary small pe-fresh" type="button" data-op="forslag-alt"
             title="Lager hele dagen på nytt uten hensyn til planen som er der nå. Bare låste plasseringer (🔒) beholdes."
             data-confirm="Lage HELE planen på nytt?&#10;&#10;Alle plasseringer som ikke er låst (🔒), lages på nytt – også endringer du har gjort for hånd. Kan angres med «Angre».">Lag hele planen på nytt</button>{% endif %}
-    {% if g.ansvar %}<button class="btn secondary" type="button" data-op="ansvar-forslag"
-            data-confirm="Sette opp ansvarsvakten etter reglene igjen? Det du har valgt selv forsvinner. Kan angres.">Ansvarsvakt etter reglene</button>{% endif %}
+    {% if ansvar_manual %}<button class="btn secondary small" type="button" data-op="ansvar-forslag"
+            title="Du har valgt ansvarsvakt selv ({{ ansvar_manual|join(', ') }}). Denne knappen fjerner det valget, og planleggeren velger på nytt etter reglene."
+            data-confirm="Fjerne ansvarsvakten du har valgt selv ({{ ansvar_manual|join(', ') }})?&#10;&#10;Planleggeren velger da ansvarsvakt på nytt etter reglene. Resten av planen endres ikke. Kan angres.">Fjern eget valg av ansvarsvakt</button>{% endif %}
     <span class="pe-legend muted small">
       <span class="pe-key pe-key-ansvar">Rødt</span> ansvarsvakt ·
       🔒 låst (beholdes ved nytt forslag) ·
@@ -27,6 +28,26 @@
 
   {% if not g.columns and not g.crew %}
     <p class="muted">Ingen plan for denne dagen{% if not has_roster %} (og ingen vaktliste){% endif %}.</p>
+  {% endif %}
+
+  {# R33: what needs attention first, full width above the plan #}
+  {% set rest = checks|rejectattr('kind', 'equalto', 'ansvar_gap')|rejectattr('kind', 'equalto', 'draft')|list %}
+  {% if summary or rest %}
+  <section class="pe-attention{% if rest|selectattr('level', 'equalto', 'alert')|list %} has-alert{% endif %}">
+    {% if summary %}
+      <div class="pe-summary"><span class="pe-att-h">Planen</span>
+        <ul>{% for p in summary.parts %}<li class="{{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}">
+          {%- if p.family %}<a href="/admin/regler#familie-{{ p.family }}" title="Se regel {{ p.family }} under Planregler">{{ p.text }}</a>{% else %}{{ p.text }}{% endif -%}
+          </li>{% endfor %}</ul>
+        {% for t in summary.hard %}<p class="pe-gap">{{ t }}</p>{% endfor %}
+      </div>
+    {% endif %}
+    {% if rest %}
+      <div class="pe-checks"><span class="pe-att-h">Trenger oppmerksomhet</span>
+        <ul class="warn-list">{% for f in rest %}<li class="{{ f.level }}">{{ f.text }}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+  </section>
   {% endif %}
 
   <div class="pe-layout">
@@ -77,13 +98,6 @@
 
   <aside class="pe-side">
     <section class="pg-box pe-why" id="pe-why" hidden></section>
-    {% if summary %}
-    <section class="pg-box pe-summary"><h2>Planen</h2>
-      <ul>{% for p in summary.parts %}<li class="{{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}">
-        {% if p.family %}<a href="/admin/regler#familie-{{ p.family }}" title="Se regel {{ p.family }} under Planregler">{{ p.text }}</a>{% else %}{{ p.text }}{% endif %}</li>{% endfor %}</ul>
-      {% for t in summary.hard %}<p class="pe-gap">{{ t }}</p>{% endfor %}
-    </section>
-    {% endif %}
     {% set gaps = checks|selectattr('kind', 'equalto', 'ansvar_gap')|list %}
     {% if g.ansvar or gaps %}
     <section class="pg-box pg-ansvarbox"><h2>Ansvarsvakt</h2>
@@ -100,12 +114,6 @@
     {% if g.utpost %}
     <section class="pg-box"><h2>Utposter</h2>
       <ul>{% for p in g.utpost %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
-    </section>
-    {% endif %}
-    {% set rest = checks|rejectattr('kind', 'equalto', 'ansvar_gap')|rejectattr('kind', 'equalto', 'draft')|list %}
-    {% if rest %}
-    <section class="pg-box pe-checks"><h2>Trenger oppmerksomhet</h2>
-      <ul class="warn-list">{% for f in rest %}<li class="{{ f.level }}">{{ f.text }}</li>{% endfor %}</ul>
     </section>
     {% endif %}
   </aside>

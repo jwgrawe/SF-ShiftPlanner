@@ -165,9 +165,21 @@ def matrix(conn: sqlite3.Connection) -> dict:
         k for k in values if k not in shown and k != STANDARD_KEY)
     temps = sum(1 for r in rows if r["temp"])
     titles = sorted({r["title"] for r in rows if r["title"]})
+    never = {r[0] for r in conn.execute("SELECT title FROM positions WHERE rule = 'aldri'")}
+    # R33: what the page asks for – new people with nothing filled in (they can't be
+    # placed), and «Ukjent» marks (a short question often settles them).
+    lacking = [r for r in rows if r["empty"] and not r["temp"] and r["title"] not in never]
+    unknown = [r for r in rows if r["unknown"]]
     return {"columns": cols, "rows": rows, "standard": values.get(STANDARD_KEY, {}),
             "orphans": orphans, "temps": temps, "titles": titles,
-            "zones": _zone_spans(cols)}
+            "zones": _zone_spans(cols),
+            "lacking": lacking, "unknown_people": len(unknown),
+            "unknown_marks": sum(r["unknown"] for r in unknown)}
+
+
+def attention(conn: sqlite3.Connection) -> int:
+    """The tab badge: imports waiting for review, and people with nothing filled in."""
+    return len(pending_imports(conn)) + len(matrix(conn)["lacking"])
 
 
 def _zone_spans(cols: list[dict]) -> list[dict]:

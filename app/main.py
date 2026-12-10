@@ -407,6 +407,10 @@ def _grid_model(conn, plan_date: dt.date) -> dict:
                                for e, s in shifts.items()), key=lambda p: p["name"].lower()),
         "away": absences_mod.day_absences(conn, plan_date),
         "summary": _plan_summary(conn, plan_date),
+        # ansvarsvakt chosen by hand in the editor (R33: the reset is only offered then)
+        "ansvar_manual": [r[0] for r in conn.execute(
+            "SELECT DISTINCT e.display_name FROM ansvar_assignments a JOIN employees e USING (employee_id) "
+            "WHERE a.plan_date = ? AND a.locked = 1 ORDER BY e.display_name", (plan_date.isoformat(),))],
     }
 
 
@@ -685,7 +689,7 @@ def admin_page(request: Request, conn, tab: str, template: str, model: dict):
         "melding": request.query_params.get("melding"),
         "badge_positions": conn.execute(
             "SELECT COUNT(*) FROM positions WHERE rule = 'uavklart'").fetchone()[0],
-        "badge_competency": len(competency.pending_imports(conn)),
+        "badge_competency": competency.attention(conn),
         "badge_codes": shift_codes.attention(conn, local_now().date()),
     })
     return TEMPLATES.TemplateResponse(request, template, model)

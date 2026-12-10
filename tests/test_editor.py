@@ -10,12 +10,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import ansvar, db, demo, editor, importer, planner, plangrid  # noqa: E402
+from app import domain, ansvar, db, demo, editor, importer, planner, plangrid  # noqa: E402
 from tests.test_access import call  # noqa: E402
 
 
 def next_weekday(day: dt.date) -> dt.date:
-    while day.weekday() > 4:
+    while domain.day_kind(day) != "weekday":          # also skips public holidays
         day += dt.timedelta(days=1)
     return day
 
@@ -64,6 +64,15 @@ class EditorTest(unittest.TestCase):
 
     def someone(self, row_id="ren_sterrad", column="tidligvakt:0"):
         return self.row(row_id)["cells"][column][0]["employee_id"]
+
+    def test_the_ansvarsvakt_reset_is_offered_only_after_a_choice_by_hand(self):
+        from app.main import _grid_model
+        self.assertEqual(_grid_model(self.conn, self.day)["ansvar_manual"], [])
+        e = self.someone()
+        editor.set_ansvar(self.conn, self.day, e)
+        self.assertEqual(len(_grid_model(self.conn, self.day)["ansvar_manual"]), 1)
+        self.assertIn("fjernet", editor.reset_ansvar(self.conn, self.day))
+        self.assertEqual(_grid_model(self.conn, self.day)["ansvar_manual"], [])
 
     # -- moving
     def test_moving_half_a_shift_leaves_the_other_half_and_locks_the_change(self):

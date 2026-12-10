@@ -13,6 +13,19 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
   </div>
 {% endfor %}
 
+{% if lacking %}
+  <div class="note warn mx-attention">
+    <strong>{{ lacking|length }} ansatt{{ "e" if lacking|length != 1 }} uten kompetanse</strong> –
+    {{ lacking|map(attribute="display")|join(", ") }}. De kan ikke plasseres før kompetansen er fylt ut.
+    <button class="btn small" type="button" data-show="empty">Vis dem</button>
+  </div>
+{% endif %}
+{% if unknown_people %}
+  <p class="muted small mx-attention">{{ unknown_people }} ansatt{{ "e" if unknown_people != 1 }} har «Ukjent» på til sammen
+    {{ unknown_marks }} kompetanse{{ "r" if unknown_marks != 1 }}. Et kort spørsmål avklarer det ofte – til da plasseres de
+    ikke der. <button class="linklike" type="button" data-show="unknown">Vis dem</button></p>
+{% endif %}
+
 <div class="card actions-card">
   <form method="post" action="/admin/kompetanse/last-opp" enctype="multipart/form-data" class="uploadrow">
     <label for="kfil"><strong>Importer kompetanseliste</strong> <span class="muted small">(.xlsx eller .csv)</span></label>
@@ -304,5 +317,14 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
     if (dirty) { e.preventDefault(); e.returnValue = ""; }
   });
 })();
+  // R33: «Vis dem» in the notices above sets the filter.
+  document.querySelectorAll("[data-show]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var f = document.getElementById("mx-filter");
+      if (!f) return;
+      f.value = b.dataset.show; f.dispatchEvent(new Event("input"));
+      f.scrollIntoView({block: "center", behavior: "smooth"});
+    });
+  });
 </script>
 {% endblock %}

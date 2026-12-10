@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import db, demo, evaluate, importer, optimiser, planner, problem, service  # noqa: E402
+from app import domain, db, demo, evaluate, importer, optimiser, planner, problem, service  # noqa: E402
 
 AFTEN = ["A", "A1", "A2", "A4"]          # 14–22, 13:30–21, 15–22, 14:30–22
 DAG = ["D", "D1", "D2"]                  # 07–15, 07–14, 08–15
@@ -122,7 +122,7 @@ class FallbackTest(unittest.TestCase):
             conn.execute("PRAGMA foreign_keys = ON")
             demo.ensure(conn)
             day = dt.date.today() + dt.timedelta(days=15)
-            while day.weekday() > 4:
+            while domain.day_kind(day) != "weekday":          # also skips public holidays
                 day += dt.timedelta(days=1)
             saved = optimiser.available
             optimiser.available = lambda: False
@@ -152,7 +152,7 @@ class RobustnessTest(unittest.TestCase):
         self.conn.execute("PRAGMA foreign_keys = ON")
         demo.ensure(self.conn)
         self.day = dt.date.today() + dt.timedelta(days=15)
-        while self.day.weekday() > 4:
+        while domain.day_kind(self.day) != "weekday":    # also skips public holidays
             self.day += dt.timedelta(days=1)
 
     def tearDown(self):

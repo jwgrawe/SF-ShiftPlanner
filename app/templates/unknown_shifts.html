@@ -12,7 +12,7 @@ ta tak i en ende av tiden for å flytte bare den. Ved delvis permisjon viser en 
 Pil opp/ned endrer med en halvtime. Ingenting lagres før du
 trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vaktkoder">Administrasjon → Vaktkoder</a>.</p>
 
-{% if melding %}<p class="note">{{ melding }}</p>{% endif %}
+{% if melding %}<p class="note" id="uk-note" role="status">{{ melding }}</p>{% endif %}
 
 <div class="uk-summary">
   {% if open %}
@@ -92,10 +92,10 @@ trykker «Lagre». Hvilke koder dette gjelder, styres under <a href="/admin/vakt
                   data-prev="{{ item.previous_day.strftime('%d.%m') }}"></span>
           </div>
           {# 04:00 → 08:00 the next day (R29): a night (22–07) is one stretch, not two #}
-          <div class="uk-ruler" aria-hidden="true" title="Dra for å velge tid – eller ta tak i en ende og dra den">
+          <div class="uk-ruler" aria-hidden="true" title="Klikk på vaktens vanlige tid for å bruke den, ta tak i en ende og dra den – eller dra over linjen for en ny tid">
             <div class="uk-track">{% for h in range(56) %}<span data-slot="{{ h }}" class="{% if h % 2 == 0 %}hour{% endif %}{% if h < 6 or h >= 40 %} quiet{% endif %}{% if h == 40 %} midnight{% endif %}"></span>{% endfor %}</div>
             <span class="uk-handle start" hidden></span><span class="uk-handle end" hidden></span>
-            <div class="uk-ticks">{% for h in range(0, 29, 2) %}<span style="left: {{ h / 28 * 100 }}%"{% if (h + 4) % 6 == 0 %} class="major"{% endif %}>{{ "%02d"|format((h + 4) % 24) }}</span>{% endfor %}</div>
+            <div class="uk-ticks">{% for h in range(0, 29) %}<span style="left: {{ h / 28 * 100 }}%" class="{% if (h + 4) % 6 == 0 %}major{% endif %}{% if h % 2 %} odd{% endif %}">{{ "%02d"|format((h + 4) % 24) }}</span>{% endfor %}</div>
           </div>
           {% if item.usual %}<div class="muted small uk-baselegend"><span class="uk-basekey"></span> vaktens vanlige tid {{ item.usual[0] }}–{{ item.usual[1] }}</div>{% endif %}
         </div>
@@ -171,7 +171,7 @@ bort og vakten dukker opp her igjen. Alt som lagres, logges.</p>
     }
     return cls === ".uk-start" ? "07:00" : "15:00";
   }
-  document.querySelectorAll(".uk-row").forEach(function (row) {
+  function initRow(row) {
     var start = row.querySelector(".uk-start"), end = row.querySelector(".uk-end");
     Clock.attach(start, {halfHours: true, fallback: function () { return previous(row, ".uk-start"); }});
     Clock.attach(end, {halfHours: true, fallback: function () {
@@ -208,14 +208,21 @@ bort og vakten dukker opp her igjen. Alt som lagres, logges.</p>
       row.closest("form").dataset.dirty = "1";
       hint(row);
     }
+    // R33: adjusting comes first. Near an end: drag that end. On the chosen time or
+    // the shift's usual time: a click takes the usual time (the handles appear), and
+    // only a real drag draws a new time. Elsewhere: drag to draw a new time.
     ruler.addEventListener("pointerdown", function (e) {
-      var cur = span(Clock.parse(start.value), Clock.parse(end.value));
-      if (!cur) cur = span(Clock.parse(row.dataset.baseStart || ""), Clock.parse(row.dataset.baseEnd || ""));
+      var chosen = span(Clock.parse(start.value), Clock.parse(end.value));
+      var base = span(Clock.parse(row.dataset.baseStart || ""), Clock.parse(row.dataset.baseEnd || ""));
+      var cur = chosen || base;
       var box = track.getBoundingClientRect(), px = function (k) { return box.left + k / SLOTS * box.width; };
-      if (cur && Math.abs(e.clientX - px(cur[0])) < 9) drag = {end: "start", other: cur[1]};
-      else if (cur && Math.abs(e.clientX - px(cur[1])) < 9) drag = {end: "end", other: cur[0]};
-      else { var k = slotAt(e.clientX); drag = {anchor: k}; setSlots(k, k + 1); }
-      if (drag.end) setSlots(cur[0], cur[1]);
+      var k = slotAt(e.clientX);
+      if (cur && Math.abs(e.clientX - px(cur[0])) < 9) { drag = {end: "start", other: cur[1]}; setSlots(cur[0], cur[1]); }
+      else if (cur && Math.abs(e.clientX - px(cur[1])) < 9) { drag = {end: "end", other: cur[0]}; setSlots(cur[0], cur[1]); }
+      else if ((chosen && k >= chosen[0] && k < chosen[1]) || (base && k >= base[0] && k < base[1])) {
+        drag = {pending: k, x: e.clientX, base: !(chosen && k >= chosen[0] && k < chosen[1]) && base};
+      }
+      else { drag = {anchor: k}; setSlots(k, k + 1); }
       ruler.setPointerCapture(e.pointerId);
       e.preventDefault();
     });
@@ -228,27 +235,78 @@ bort og vakten dukker opp her igjen. Alt som lagres, logges.</p>
         ruler.style.cursor = near ? "ew-resize" : "";
         return;
       }
+      if (drag.pending !== undefined) {
+        if (Math.abs(e.clientX - drag.x) < 6) return;        // still a click
+        drag = {anchor: drag.pending};
+      }
       if (drag.end === "start") setSlots(Math.min(slotAt(e.clientX, true), drag.other - 1), drag.other);
       else if (drag.end === "end") setSlots(drag.other, Math.max(slotAt(e.clientX, true), drag.other + 1));
       else { var k = slotAt(e.clientX); setSlots(Math.min(drag.anchor, k), Math.max(drag.anchor, k) + 1); }
     });
-    ["pointerup", "pointercancel"].forEach(function (type) {
-      ruler.addEventListener(type, function () { drag = null; });
+    ruler.addEventListener("pointerup", function () {
+      if (drag && drag.pending !== undefined && drag.base) setSlots(drag.base[0], drag.base[1]);   // a click: use the usual time
+      drag = null;
     });
+    ruler.addEventListener("pointercancel", function () { drag = null; });
     hint(row);
-  });
+  }
+  document.querySelectorAll(".uk-row").forEach(initRow);
 
-  // Each person is saved on its own: warn before leaving the page with times
-  // typed into another card that wasn't saved.
-  var submitting = null;
-  document.querySelectorAll("form.uk-card").forEach(function (form) {
-    form.addEventListener("submit", function () { submitting = form; });
-  });
-  window.addEventListener("beforeunload", function (e) {
-    var unsaved = Array.prototype.filter.call(document.querySelectorAll("form.uk-card"), function (form) {
-      return form.dataset.dirty && form !== submitting;
+  // R33: each person is saved on its own, in the background – only that card is
+  // redrawn, so times drawn for other people stay where they are (no reload, no
+  // «leave the page?» warning). Without JavaScript the forms post as before.
+  function note(text, ok) {
+    var box = document.getElementById("uk-note");
+    if (!box) {
+      box = document.createElement("p"); box.id = "uk-note"; box.setAttribute("role", "status");
+      document.querySelector(".uk-summary").insertAdjacentElement("beforebegin", box);
+    }
+    box.className = "note" + (ok ? "" : " bad"); box.textContent = text;
+  }
+  function initCard(form) {
+    form.addEventListener("submit", function (e) {
+      var submitter = e.submitter;
+      e.preventDefault();
+      var data = new FormData(form);
+      if (submitter && submitter.name) data.append(submitter.name, submitter.value);
+      var action = (submitter && submitter.getAttribute("formaction")) || form.getAttribute("action");
+      form.classList.add("uk-busy");
+      fetch(action, {method: "POST", body: data, credentials: "same-origin"})
+        .then(function (r) { return r.text().then(function (html) { return {url: r.url, html: html}; }); })
+        .then(function (res) {
+          var doc = new DOMParser().parseFromString(res.html, "text/html");
+          var id = form.querySelector("input[name=employee_id]").value;
+          var fresh = doc.querySelector('form.uk-card input[name=employee_id][value="' + id + '"]');
+          var msg = new URL(res.url, location.href).searchParams.get("melding");
+          if (fresh) {
+            var card = fresh.closest("form.uk-card");
+            form.replaceWith(card);
+            card.querySelectorAll(".uk-row").forEach(initRow);
+            initCard(card);
+          } else {
+            form.remove();                       // nothing left to do for this person
+          }
+          var summary = doc.querySelector(".uk-summary");
+          if (summary) document.querySelector(".uk-summary").replaceWith(summary);
+          var badge = doc.querySelector('header.app a[href="/import/ukjente"]');
+          var mine = document.querySelector('header.app a[href="/import/ukjente"]');
+          if (badge && mine) mine.innerHTML = badge.innerHTML;
+          if (msg) note(msg, !/^Ikke lagret/.test(msg));
+        })
+        .catch(function () {
+          form.classList.remove("uk-busy");
+          note("Fikk ikke lagret – sjekk forbindelsen og prøv igjen. Ingenting er borte fra skjemaet.", false);
+        });
     });
-    if (unsaved.length) { e.preventDefault(); e.returnValue = ""; }
+  }
+  document.querySelectorAll("form.uk-card").forEach(initCard);
+
+  // Leaving the page with times drawn but not saved: the browser asks first.
+  window.addEventListener("beforeunload", function (e) {
+    var unsaved = Array.prototype.some.call(document.querySelectorAll("form.uk-card"), function (form) {
+      return form.dataset.dirty;
+    });
+    if (unsaved) { e.preventDefault(); e.returnValue = ""; }
   });
 })();
 </script>

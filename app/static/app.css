@@ -388,9 +388,17 @@ details.logpanel[open] > summary { color: var(--ink); }
 }
 .uk-name { font-size: 1.05rem; margin-right: 0.3rem; }
 .uk-row {
-  display: grid; grid-template-columns: 9rem auto minmax(30rem, 1fr) 7rem; gap: 0.6rem 1rem;
+  display: grid; grid-template-columns: 9rem auto 1fr 7rem; gap: 0.5rem 1rem;
   align-items: center; padding: 0.7rem 1rem; border-bottom: 1px solid var(--line);
 }
+/* R33: the ruler gets a line of its own under the week and the times, so every hour fits */
+.uk-row .uk-day { grid-column: 1; grid-row: 1 / span 3; align-self: start; }
+.uk-row .uk-week { grid-column: 2; grid-row: 1; }
+.uk-row .uk-time { display: contents; }
+.uk-row .uk-inputs { grid-column: 3; grid-row: 1; }
+.uk-row .uk-ruler { grid-column: 2 / 4; grid-row: 2; max-width: none; margin-top: 0; }
+.uk-row .uk-baselegend { grid-column: 2 / 4; grid-row: 3; }
+.uk-row .uk-state { grid-column: 4; grid-row: 1 / span 3; }
 .uk-row.done { background: color-mix(in srgb, var(--ok-bg) 35%, var(--surface)); }
 .uk-day .small { display: block; }
 .uk-code { font-size: 0.95rem; font-weight: 700; color: var(--alert-ink); }
@@ -445,8 +453,11 @@ details.logpanel[open] > summary { color: var(--ink); }
 .uk-spacer { flex: 1; }
 @media (max-width: 70rem) {
   .uk-row { grid-template-columns: 1fr; }
+  .uk-row .uk-day, .uk-row .uk-week, .uk-row .uk-inputs, .uk-row .uk-ruler, .uk-row .uk-baselegend,
+  .uk-row .uk-state { grid-column: 1; grid-row: auto; }
   .uk-state { justify-content: flex-start; }
 }
+@media (max-width: 48rem) { .uk-ticks span.odd { display: none; } }
 
 /* ================================================================ DISPLAY */
 /* Wall screen: portrait, published plans only. Sizes are in `em` on a
@@ -1170,3 +1181,22 @@ table.wl-grid { border-collapse: separate; border-spacing: 0; user-select: none;
 .wl-grid tbody tr:not(.wl-zonehead) th { text-transform: none; letter-spacing: 0; font-size: 0.92rem; color: var(--ink);
   background: var(--surface); }
 .pe-toolbar .pe-fresh { font-size: 0.82rem; padding: 0.2rem 0.6rem; color: var(--ink-soft); }
+.uk-busy { opacity: 0.6; pointer-events: none; }
+.note.bad { background: var(--alert-bg); color: var(--alert-ink); border-color: var(--alert-line); }
+.note.warn { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-line); }
+.mx-attention .btn, .mx-attention .linklike { margin-left: 0.4rem; }
+
+/* R33: «Planen» and «Trenger oppmerksomhet» above the plan, full width */
+.pe-attention { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn-line);
+  border-radius: var(--radius); padding: 0.7rem 1rem; margin: 0 0 0.9rem; display: grid; gap: 0.6rem; }
+.pe-attention.has-alert { border-left-color: var(--alert-ink); }
+.pe-att-h { display: block; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--ink-soft); margin: 0 0 0.3rem; }
+.pe-attention .pe-summary ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.pe-attention .pe-summary li { margin: 0; padding: 0.1rem 0.6rem; border-radius: 999px; font-size: 0.86rem; border: 1px solid var(--line); white-space: nowrap; line-height: 1.5; min-height: 0; }
+.pe-attention .pe-summary li a { color: inherit; text-decoration: none; }
+.pe-attention .pe-summary li.ok { background: var(--ok-bg); color: var(--ok-ink); border-color: var(--ok-line); }
+.pe-attention .pe-summary li.bad { background: var(--alert-bg); color: var(--alert-ink); border-color: var(--alert-line); }
+.pe-attention .pe-summary li.note { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-line); }
+.pe-attention .warn-list { columns: 2 26rem; column-gap: 1.5rem; margin: 0; }
+.pe-attention .warn-list li { break-inside: avoid; }

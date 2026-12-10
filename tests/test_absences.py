@@ -11,11 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import absences, checks, db, demo, importer, planner, plangrid  # noqa: E402
+from app import domain, absences, checks, db, demo, importer, planner, plangrid  # noqa: E402
 
 
 def next_weekday(day: dt.date) -> dt.date:
-    while day.weekday() > 4:
+    while domain.day_kind(day) != "weekday":          # also skips public holidays
         day += dt.timedelta(days=1)
     return day
 
