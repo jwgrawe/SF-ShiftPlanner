@@ -69,6 +69,12 @@ class ExplainTest(unittest.TestCase):
     def test_summary(self):
         s = explain.summary(self.conn, self.day)
         self.assertEqual(s["parts"][0]["text"], "Ingen regler er brutt")
+        for part in s["parts"][1:]:                        # R34: every chip has the cases behind it
+            self.assertTrue(part["lines"], part["text"])
+            self.assertTrue(part["tip"])
+            for line in part["lines"]:
+                self.assertTrue(line["what"] and line["when"].startswith("kl. "), line)
+        self.assertNotIn("ble stående", " ".join(p["text"] for p in s["parts"]))
         self.assertIsNone(explain.summary(self.conn, self.day + dt.timedelta(days=60)))
 
     def test_a_fresh_plan_ignores_the_old_one_but_keeps_locks(self):

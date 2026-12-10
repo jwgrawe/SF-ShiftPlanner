@@ -13,7 +13,7 @@
             data-confirm="Lage HELE planen på nytt?&#10;&#10;Alle plasseringer som ikke er låst (🔒), lages på nytt – også endringer du har gjort for hånd. Kan angres med «Angre».">Lag hele planen på nytt</button>{% endif %}
     {% if ansvar_manual %}<button class="btn secondary small" type="button" data-op="ansvar-forslag"
             title="Du har valgt ansvarsvakt selv ({{ ansvar_manual|join(', ') }}). Denne knappen fjerner det valget, og planleggeren velger på nytt etter reglene."
-            data-confirm="Fjerne ansvarsvakten du har valgt selv ({{ ansvar_manual|join(', ') }})?&#10;&#10;Planleggeren velger da ansvarsvakt på nytt etter reglene. Resten av planen endres ikke. Kan angres.">Fjern eget valg av ansvarsvakt</button>{% endif %}
+            data-confirm="Fjerne ansvarsvakten du har valgt selv ({{ ansvar_manual|join(', ') }})?&#10;&#10;Planleggeren velger da ansvarsvakt på nytt etter reglene. Resten av planen endres ikke. Kan angres.">Tilbakestill ansvarsvakt til foreslått</button>{% endif %}
     <span class="pe-legend muted small">
       <span class="pe-key pe-key-ansvar">Rødt</span> ansvarsvakt ·
       🔒 låst (beholdes ved nytt forslag) ·
@@ -35,11 +35,23 @@
   {% if summary or rest %}
   <section class="pe-attention{% if rest|selectattr('level', 'equalto', 'alert')|list %} has-alert{% endif %}">
     {% if summary %}
-      <div class="pe-summary"><span class="pe-att-h">Planen</span>
-        <ul>{% for p in summary.parts %}<li class="{{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}">
-          {%- if p.family %}<a href="/admin/regler#familie-{{ p.family }}" title="Se regel {{ p.family }} under Planregler">{{ p.text }}</a>{% else %}{{ p.text }}{% endif -%}
-          </li>{% endfor %}</ul>
-        {% for t in summary.hard %}<p class="pe-gap">{{ t }}</p>{% endfor %}
+      <div class="pe-summary"><span class="pe-att-h">Planen <span class="pe-att-hint">– klikk for detaljer</span></span>
+        <ul>{% for p in summary.parts %}<li><button type="button" class="pe-chip-btn {{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}"
+            data-detail="{{ p.key }}" title="{{ p.tip }}" aria-expanded="false" aria-controls="pe-details">{{ p.text }}</button></li>{% endfor %}</ul>
+        <div class="pe-details" id="pe-details" hidden>
+          {% for p in summary.parts %}
+            <section class="pe-detail" data-detail="{{ p.key }}">
+              <h3><span class="pe-chip-btn {{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}">{{ p.text }}</span>
+                {% if p.family %}<a class="small" href="/admin/regler#familie-{{ p.family }}">se Planregler, punkt {{ p.family }}</a>{% endif %}</h3>
+              {% if p.lines %}
+                <table class="pe-detail-table">
+                  {% for l in p.lines %}<tr><th>{{ l.what }}</th><td>{{ l.when }}</td><td>{{ l.detail }}</td></tr>{% endfor %}
+                </table>
+              {% else %}<p class="muted small">{{ p.empty or "Ingen." }}</p>{% endif %}
+              {% if p.note %}<p class="muted small">{{ p.note }}</p>{% endif %}
+            </section>
+          {% endfor %}
+        </div>
       </div>
     {% endif %}
     {% if rest %}

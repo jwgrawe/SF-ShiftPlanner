@@ -172,16 +172,73 @@ def summary(conn: sqlite3.Connection, date: dt.date) -> dict | None:
         whole = int(x) if x == int(x) else str(x).replace(".", ",")
         return f"{whole} time{'r' if x != 1 else ''}"
 
+    zones = {r[0]: r[1] for r in conn.execute("SELECT zone_id, name FROM zones")}
+    ctx = {"names": day.names, "zones": zones,
+           "functions": {r["function_id"]: dict(r) for r in conn.execute("SELECT function_id, zone_id FROM functions")}}
+
+    def name(f: str) -> str:
+        return rulebook.place(ctx, f)                  # «Produksjon i uren sone»
+
+    def runs(cases: dict, label_of) -> list[str]:
+        """{(key, slot): amount} → «Sterrad kl. 18–20: 1 for lite», consecutive hours with
+        the same amount together (R34)."""
+        by_key: dict = {}
+        for (key, t), amount in cases.items():
+            if amount >= 0.5:
+                by_key.setdefault(key, []).append((t, round(amount * 2) / 2))
+        lines = []
+        for key, items in sorted(by_key.items(), key=lambda kv: min(t for t, _ in kv[1])):
+            items.sort()
+            start, last, amount = items[0][0], items[0][0], items[0][1]
+            for t, a in items[1:] + [(None, None)]:
+                if t is not None and a == amount and (t - last).total_seconds() == 3600:
+                    last = t
+                    continue
+                n = int(amount) if amount == int(amount) else str(amount).replace(".", ",")
+                lines.append({"what": label_of(key), "when": f"kl. {start:%H}–{(last + dt.timedelta(hours=1)):%H}",
+                              "amount": n})
+                if t is not None:
+                    start, last, amount = t, t, a
+        return lines
+
+    def post_label(posts) -> str:
+        return " + ".join(name(f) for f in posts)
+
+    short_lines = runs(ev.short, post_label) + runs(ev.zone_short, lambda z: f"{zones.get(z, z)} totalt")
+    excess_lines = runs(ev.excess, post_label)
+
+    # who didn't rotate, when, and why (R34: precise, not just «stood in uren»)
+    stay_lines = []
+    reserve = " / ".join(sorted(day.names.get(f, f) for f in day.side_b)) or "reserven"
+    for person in day.people.values():
+        hs = sorted(day.halves_of(person.id), key=lambda h: h.start)
+        for h0, h1 in zip(hs, hs[1:]):
+            a, b = placement.get(h0.key), placement.get(h1.key)
+            if a is not None and a == b and a in day.side_a and not person.lead:
+                why = (f"kan ikke stå på {reserve}" if not (day.side_b & person.eligible)
+                       else f"for få på {reserve} å bytte med")
+                stay_lines.append({"what": person.name, "when": f"kl. {h1.start:%H:%M}",
+                                   "detail": f"ble på {name(a)} – {why}"})
+
     parts = []
     hard = m["hard"]
-    parts.append({"text": "Ingen regler er brutt" if not hard else f"{hard} regelbrudd", "ok": not hard,
-                  "family": None})
+    parts.append({"key": "hard", "text": "Ingen regler er brutt" if not hard else f"{hard} regelbrudd", "ok": not hard,
+                  "family": None,
+                  "lines": [{"what": t, "when": "", "detail": ""} for _, _, t in ev.hard] if hard else [],
+                  "empty": "Kompetanse, faste plasser, «etter behov» og rulleringen er fulgt for alle."})
     short = m["short_hours"] + m["zone_short_hours"]
     if short >= 0.5:
-        parts.append({"text": f"{hours(short)} med for få", "ok": False, "family": 3})
+        parts.append({"key": "short", "text": f"{hours(short)} med for få", "ok": False, "family": 3,
+                      "lines": [{"what": l["what"], "when": l["when"], "detail": f"{l['amount']} for lite"} for l in short_lines]})
     if m["excess_hours"] >= 0.5:
-        parts.append({"text": f"{hours(m['excess_hours'])} med for mange", "ok": None, "family": 3})
+        parts.append({"key": "excess", "text": f"{hours(m['excess_hours'])} med for mange", "ok": None, "family": 3,
+                      "lines": [{"what": l["what"], "when": l["when"], "detail": f"{l['amount']} for mye"} for l in excess_lines],
+                      "note": "Timen ved vaktskiftet, når to vaktgrupper er på jobb samtidig, telles ikke."})
     if m["not_rotated"]:
-        n = m["not_rotated"]
-        parts.append({"text": f"{n} ble stående i uren sone", "ok": None, "family": 5})
+        n = len(stay_lines) or m["not_rotated"]
+        parts.append({"key": "stay", "text": f"{n} rullerte ikke", "ok": None, "family": 5, "lines": stay_lines,
+                      "note": "Ble stående i uren sone etter rulleringspunktet i stedet for å bytte med reserven."})
+    for part in parts:
+        part["tip"] = "\n".join(" ".join(x for x in (l["what"], l["when"], l.get("detail", "")) if x)
+                                for l in part["lines"][:12]) or part.get("empty", "")
     return {"parts": parts, "hard": [t for _, _, t in ev.hard]}

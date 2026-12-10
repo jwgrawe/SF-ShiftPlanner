@@ -32,6 +32,8 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         wrap.innerHTML = res.html;
+        try { if (sessionStorage.getItem("pe-details")) { var d = wrap.querySelector("#pe-details"); if (d) d.hidden = false; } }
+        catch (err) { /* private window */ }
         wrap.classList.remove("pe-busy");
         showToast(res.message, res.ok, res.ok && after ? after() : null);
       })
@@ -40,6 +42,20 @@
         showToast("Fikk ikke kontakt med planleggeren – prøv igjen.", false);
       });
   }
+
+  // ---- «Planen»: a click on a chip opens the details of all of them (R34)
+  wrap.addEventListener("click", function (e) {
+    var chip = e.target.closest("button.pe-chip-btn");
+    if (!chip) return;
+    var box = wrap.querySelector("#pe-details"), open = box.hidden;
+    box.hidden = !open;
+    wrap.querySelectorAll("button.pe-chip-btn").forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
+    if (open) {
+      var target = box.querySelector('.pe-detail[data-detail="' + chip.dataset.detail + '"]');
+      box.querySelectorAll(".pe-detail").forEach(function (d) { d.classList.toggle("current", d === target); });
+    }
+    try { sessionStorage.setItem("pe-details", open ? "1" : ""); } catch (err) { /* private window */ }
+  });
 
   // ---- toolbar
   wrap.addEventListener("click", function (e) {
@@ -71,7 +87,7 @@
     if (!chip) return;
     closeMenu();
     drag = { emp: chip.dataset.emp, col: chip.dataset.col, cat: chip.dataset.cat, name: chip.dataset.name,
-             can: chip.dataset.can, from: chip.closest("td").dataset.row };
+             can: chip.dataset.can, from: chip.closest("td").dataset.row, hours: chip.dataset.hours };
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", chip.dataset.name);
     chip.classList.add("pe-dragging");
@@ -104,7 +120,8 @@
         !confirm(d.name + " har ikke registrert kompetanse for «" + td.dataset.label + "». Flytte likevel?")) return;
     var halves = wrap.querySelectorAll('td.pe-cell[data-row="' + row + '"][data-cat="' + d.cat + '"]').length > 1;
     send({ op: "flytt", ansatt: d.emp, kolonne: col, rad: row }, function () {
-      return halves ? { label: "Hele vakten", run: function () {
+      // R34: say what the button does – the other half of the shift goes there too
+      return halves ? { label: "Flytt hele vakten (" + d.hours + ") hit", run: function () {
         send({ op: "flytt", ansatt: d.emp, kolonne: col, rad: row, hele: "1" });
       } } : null;
     });
