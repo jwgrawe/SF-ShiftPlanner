@@ -61,7 +61,8 @@ class FleksibelTest(unittest.TestCase):
         from tests.test_access import call
         status, _, body, _ = call("GET", f"/plan/dag?date={self.day}")
         self.assertEqual(status, 200)
-        self.assertLess(body.index("dra dem dit de trengs"), body.index("Uren sone"))
+        self.assertLess(body.index('class="pg-zone adhoc"'), body.index("Uren sone"))
+        self.assertNotIn("dra dem dit de trengs", body)              # R37: managers know
         self.assertIn("fortsatt i Fleksibel", body)             # the confirm (tojson escapes «å»)
         self.assertTrue(service.fleksibel_people(self.conn, self.day))
         g = plangrid.build(self.conn, self.day)

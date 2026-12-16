@@ -1,7 +1,8 @@
 {# The plan editor's body (D135) – rendered on the page and again after every
    change. The grid looks like the printout (_plangrid.html) with handles for
    editing; the extra marks (counts, locks, competency) are for managers only. #}
-<div id="pe" data-date="{{ plan_date }}" data-undo="{{ undo or '' }}">
+{% from "_plangrid.html" import phone %}
+<div id="pe" data-date="{{ plan_date }}" data-undo="{{ undo or '' }}" data-utposts="{{ utposts|tojson|forceescape }}">
   <div class="pe-toolbar">
     <button class="btn" type="button" data-op="angre" {% if not undo %}disabled{% endif %}
             title="{% if undo %}Angre: {{ undo }}{% else %}Ingenting å angre{% endif %}">↶ Angre{% if undo %} <span class="pe-undo">{{ undo }}</span>{% endif %}</button>
@@ -75,10 +76,12 @@
       <tr class="pg-halves"><th></th>
         {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
     </thead>
-    {# R36: «Fleksibel» first – the people to place – then the zones #}
-    {% for zone in (g.zones|selectattr('zone_id', 'equalto', 'adhoc')|list) + (g.zones|rejectattr('zone_id', 'equalto', 'adhoc')|list) %}
+    {# R36: «Fleksibel» first – the people to place – then (R37) the utposter, then the zones #}
+    {% set first = ['adhoc', 'utpost'] %}
+    {% for zone in (g.zones|selectattr('zone_id', 'equalto', 'adhoc')|list) + (g.zones|selectattr('zone_id', 'equalto', 'utpost')|list)
+                   + (g.zones|rejectattr('zone_id', 'in', first)|list) %}
     <tbody class="pg-zone {{ zone.zone_id }}">
-      <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}{% if zone.zone_id == 'adhoc' %} <span class="pe-flexhint">– dra dem dit de trengs</span>{% endif %}</th>
+      <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}</th>
         {% for c in g.columns %}{% set zc = x.zone_counts.get(zone.zone_id ~ '|' ~ c.key) %}
           <th class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
         {% endfor %}</tr>
@@ -90,13 +93,19 @@
           {% set people = row.cells[c.key] %}{% set count = x.counts.get(row.row_id ~ '|' ~ c.key) %}
           <td class="pe-cell{% if c.key.endswith(':1') %} pg-groupend{% endif %}"
               data-row="{{ row.row_id }}" data-fn="{{ row.function_id }}" data-col="{{ c.key }}" data-cats=" {{ c.categories|join(' ') }} "
-              data-label="{{ row.label }}">
+              data-label="{{ row.label }}" data-kind="{{ row.kind }}" data-colname="{{ c.half }}">
             {% if count %}<span class="pe-badge {{ count.state }}" title="{{ count.tip }}">{{ count.badge }}</span>{% endif %}
             {% for p in people %}{% set info = x.people.get(p.employee_id, {}) %}
+              {% if p.oncall_only %}
+              <div class="pg-p pe-callchip" data-emp="{{ p.employee_id }}" title="Står et annet sted, kan tilkalles hit">{{ phone() }}<b>{{ p.name }}</b> <small>{{ p.hours }}</small>
+                <button type="button" class="pe-callx" data-emp="{{ p.employee_id }}" title="Ikke lenger tilkalling" aria-label="Fjern tilkalling for {{ p.name }}">×</button></div>
+              {% else %}
               <div class="pg-p pe-chip{% if p.ansvar %} pg-ansvar{% endif %}" draggable="true"
                    data-emp="{{ p.employee_id }}" data-col="{{ c.key }}" data-cat="{{ p.category }}"
                    data-name="{{ p.name }}" data-hours="{{ p.hours }}" data-locked="{{ 1 if info.locked else 0 }}"
-                   data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt – rullerer omtrent midt i vakten">M</span>{% endif %} <small>{{ p.hours }}</small>{% if info.locked %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
+                   data-up="{{ 1 if p.utpost else 0 }}" data-oncall="{{ x.oncall.get(p.employee_id, '') }}"
+                   data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt – rullerer omtrent midt i vakten">M</span>{% endif %} <small>{{ p.hours }}</small>{% if p.oncall %}<span class="pg-call" title="Kan tilkalles til {{ p.oncall }}">{{ phone() }}</span>{% endif %}{% if info.locked and not p.utpost %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
+              {% endif %}
             {% endfor %}
             {% if not people and row.behov[c.key] %}<div class="pg-behov">etter behov</div>{% endif %}
           </td>
@@ -124,7 +133,7 @@
       <ul>{% for p in g.crew %}<li class="{% if p.ansvar %}pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}{% if g.columns and p.category != "Nattevakt" %} · {{ p.category }}{% endif %}</small></li>{% endfor %}</ul>
     </section>
     {% endif %}
-    {% if g.utpost %}
+    {% if g.utpost and not g.columns %}
     <section class="pg-box"><h2>Utposter</h2>
       <ul>{% for p in g.utpost %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
     </section>
@@ -186,7 +195,7 @@
         at personen kjennes igjen hvis den senere står i turnus eller ukeplan.</p>
       <label>Fornavn <input type="text" id="pe-extra-first" autocomplete="off"></label>
       <label>Etternavn <input type="text" id="pe-extra-last" autocomplete="off"></label>
-      <label class="vk-check"><input type="checkbox" id="pe-extra-temp" checked> Vikar – bruk standardkompetansen</label>
+      <label class="vk-check"><input type="checkbox" id="pe-extra-temp" checked> Vikar – legg til med standardkompetanse</label>
     </div>
   </section>
   {% endif %}

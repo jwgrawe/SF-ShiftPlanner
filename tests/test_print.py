@@ -17,15 +17,16 @@ sys.path.insert(0, str(ROOT))
 from app import domain, ansvar, db, demo, importer, planner, plangrid, printout, service  # noqa: E402
 
 SHEET_KEYS = {"date", "weekday", "weekend", "published", "has_plan", "columns", "zones", "crew", "utpost",
-              "ansvar", "day_info"}
+              "ansvar", "day_info", "fleksibel", "utpost_side"}
 # What the template may show of each person in a cell; the rest (ids, locks)
 # is for the plan editor and must not reach the paper.
-SHOWN_PERSON = {"name", "hours", "ansvar", "mellom"}       # «M»: a shift fact, like the hours
+SHOWN_PERSON = {"name", "hours", "ansvar", "mellom",       # «M»: a shift fact, like the hours
+                "oncall"}                                  # ☎: which utpost they can be called to (R37)
 TEMPLATE_NAMES = SHEET_KEYS | {"sheets", "sheet", "g", "c", "zone", "row", "people", "p", "a", "grid", "side",
                                "section", "section_end",
                                "printed_at", "autoprint", "back", "paper", "paper_links", "loop", "strftime",
                                "selectattr", "list", "length", "endswith", "equalto", "macro", "endmacro",
-                               "from", "import"}
+                               "from", "import", "phone", "u"}
 
 
 def next_weekday(day: dt.date) -> dt.date:
@@ -114,7 +115,7 @@ class PrintSheetTest(unittest.TestCase):
         sheet = self.sheet()
         zones = {z["zone_id"]: z for z in sheet["zones"]}
         self.assertEqual(list(zones)[:3], ["uren", "ren", "steril"])
-        self.assertIn(list(zones)[3:], ([], ["adhoc"]))           # «Fleksibel» last, at the bottom
+        self.assertEqual(list(zones)[3:], ["utpost", "adhoc"])     # in the model; on paper beside the grid (R37)
         ren = {r["row_id"]: r for r in zones["ren"]["rows"]}
         highlighted = [r["row_id"] for z in sheet["zones"] for r in z["rows"] if r["highlight"]]
         self.assertEqual(highlighted, ["ren_kontrollsone"])  # only kontrollsone is tinted (R27)
@@ -164,7 +165,19 @@ class PrintSheetTest(unittest.TestCase):
         sheet = self.sheet()
         name = self.conn.execute("SELECT display_name FROM employees WHERE employee_id = ?", (someone,)).fetchone()[0]
         self.assertIn({"name": name, "hours": "09–16", "code": "U16"}, sheet["utpost"])
-        self.assertNotIn(someone, {p["employee_id"] for _, _, _, p in people_in(sheet)})
+        where = {(z["zone_id"], r["row_id"]) for z, r, _, p in people_in(sheet) if p["employee_id"] == someone}
+        self.assertEqual({r for _, r in where}, {"utpost-pool"})          # R37: waiting in «Fleksibel – utposter»
+        self.assertEqual(sheet["utpost_side"][-1], {"name": "Utpost ikke valgt", "oncall": [],
+                                                    "people": [{"name": name, "hours": "09–16"}]})
+        # put on an utpost by hand: there for the whole shift, and beside the grid on paper
+        from app import editor
+        editor.place_utpost(self.conn, self.day, someone, "utpost_gastrolab")
+        sheet = self.sheet()
+        self.assertEqual({r["row_id"] for z, r, _, p in people_in(sheet) if p["employee_id"] == someone}, {"utpost_gastrolab"})
+        self.assertEqual(sheet["utpost_side"], [{"name": "Gastrolab.", "oncall": [],
+                                                 "people": [{"name": name, "hours": "09–16"}]}])
+        planner.suggest_day(self.conn, self.day)                          # a new proposal keeps it
+        self.assertEqual(len(self.sheet()["utpost_side"]), 1)
 
     def test_draft_and_published(self):
         self.assertFalse(self.sheet()["published"])

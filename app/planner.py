@@ -134,6 +134,30 @@ def day_roster(conn: sqlite3.Connection, date: dt.date) -> dict[str, str]:
     return {employee_id: shift["code"] for employee_id, shift in day_shifts(conn, date).items()}
 
 
+def utposts(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """The utposter (R37): placed by hand only – the planner never uses them
+    (they are kept inactive for planning until utposter are planned, D39)."""
+    return list(conn.execute("SELECT * FROM functions WHERE zone_id = 'utpost' ORDER BY sort_order"))
+
+
+def utpost_shifts(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
+    """People on an utpost shift code that day (not held, not away all day):
+    outside the plan, placed on an utpost by hand (R37)."""
+    d = date.isoformat()
+    absent = {r[0] for r in conn.execute(
+        "SELECT employee_id FROM absences WHERE date = ? AND (start IS NULL OR start = '')", (d,))}
+    return {r["employee_id"]: {"code": r["shift_code"], "start": r["start"], "end": r["end"],
+                               "category": r["category"]}
+            for r in conn.execute(
+                """SELECT r.employee_id, r.shift_code, COALESCE(r.start_override, s.start) AS start,
+                          COALESCE(r.end_override, s.end) AS end,
+                          COALESCE(r.category_override, s.category) AS category FROM roster r
+                   JOIN shift_codes s ON s.code = r.shift_code
+                   WHERE r.date = ? AND r.hold IS NULL AND s.utpost_code = 'yes'
+                     AND COALESCE(r.start_override, s.start) <> ''""", (d,))
+            if r["employee_id"] not in absent}
+
+
 def plan_structure(conn: sqlite3.Connection) -> dict:
     """What the department's data says about filling a day (D109)."""
     functions = list(conn.execute(
@@ -281,12 +305,20 @@ def _write_placement(conn: sqlite3.Connection, date: dt.date, day, placement: di
             if half.key in day.locked and day.locked[half.key][1]:
                 locked_tables[(half.person, a)] = day.locked[half.key][1]
     tables = assign_worktables(conn, date_str, plan["remainder"], assigned, locked_tables, pieces)
-    new_rows = [(date_str, e, post, a.strftime("%H:%M"), pieces[(e, a)].strftime("%H:%M"), 0, source,
-                 tables.get((e, a)))
-                for (e, a), post in sorted(assigned.items())
-                if (e, next(h.index for h in day.halves if h.person == e and h.start <= a < h.end)) not in day.locked]
+    # Every half is written fresh – a locked one too, with its lock, so a lock
+    # that no longer lines up with the shift is redrawn to fit it (R37 sweep).
+    new_rows = []
+    for (e, a), post in sorted(assigned.items()):
+        key = (e, next(h.index for h in day.halves if h.person == e and h.start <= a < h.end))
+        lock = day.locked.get(key)
+        new_rows.append((date_str, e, post, a.strftime("%H:%M"), pieces[(e, a)].strftime("%H:%M"),
+                         1 if lock else 0, lock[2] if lock else source, tables.get((e, a))))
+    people = list(day.people)
     with conn:
-        conn.execute("DELETE FROM assignments WHERE plan_date = ? AND locked = 0", (date_str,))
+        # keep: the utposter (placed by hand, R37) and locked rows of anyone this plan doesn't cover
+        conn.execute(f"DELETE FROM assignments WHERE plan_date = ? AND function_id NOT IN "
+                     f"({','.join('?' * len(day.utposts)) or 'NULL'}) AND (locked = 0 OR employee_id IN "
+                     f"({','.join('?' * len(people)) or 'NULL'}))", (date_str, *day.utposts, *people))
         row = conn.execute("SELECT status, manually_edited FROM plan_days WHERE plan_date = ?", (date_str,)).fetchone()
         conn.execute(
             "INSERT OR REPLACE INTO plan_days (plan_date, status, generated_at, manually_edited, note) "

@@ -97,7 +97,17 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
     # -- columns (R36): Dagvakt FØR/ETTER, Aftenvakt FØR/ETTER – each person by
     # the halves of their own shift; a group shows when anyone placed falls in it
     spans = {e: person_spans(date, s, rotations) for e, s in shifts.items()}
-    placed = {r["employee_id"] for r in rows}
+    # utpost shift codes (R37): outside the plan, shown in «Fleksibel – utposter» until placed
+    ushifts = {e: s for e, s in planner.utpost_shifts(conn, date).items() if e not in shifts}
+    for e, s in ushifts.items():
+        spans[e] = person_spans(date, s, rotations)
+        hours[e] = f"{short(s['start'])}–{short(s['end'])}"
+    utpost_fns = planner.utposts(conn)
+    utpost_ids = {f["function_id"] for f in utpost_fns}
+    oncall = {r["employee_id"]: r["function_id"] for r in conn.execute(
+        "SELECT employee_id, function_id FROM oncall WHERE plan_date = ?", (date.isoformat(),))}
+    short_name = {f["function_id"]: f["short_name"] for f in utpost_fns}
+    placed = {r["employee_id"] for r in rows} | set(ushifts)
     used = {k for e in placed for k in spans.get(e, {})}
     columns = []
     for key, group, half in COLUMNS:
@@ -141,7 +151,27 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
             "locked": bool(r["locked"]), "start": r["start"], "end": r["end"],
             "mellom": r["shift_category"] == "mellomvakt", "category": r["shift_category"],
             "function_id": r["function_id"], "worktable_id": r["worktable_id"],
+            "utpost": r["employee_id"] in ushifts, "oncall": short_name.get(oncall.get(r["employee_id"])),
         })
+    # the utpost people not yet on an utpost, and who can be called to one
+    on_utpost = {r["employee_id"] for r in rows if r["function_id"] in utpost_ids}
+    for e in sorted(set(ushifts) - on_utpost, key=lambda e: (ushifts[e]["start"], names.get(e, e).lower())):
+        s = ushifts[e]
+        for c in columns:
+            if c["key"] in spans[e]:
+                cells[("utpost-pool", c["key"])].append({
+                    "assignment_id": None, "employee_id": e, "name": names.get(e, e), "hours": hours[e],
+                    "ansvar": False, "locked": False, "start": s["start"], "end": s["end"],
+                    "mellom": s["category"] == "mellomvakt", "category": s["category"], "function_id": None,
+                    "worktable_id": None, "utpost": True, "oncall": None})
+    for e, fid in oncall.items():
+        for c in columns:
+            if c["key"] in spans.get(e, {}):
+                cells[(fid, c["key"])].append({
+                    "assignment_id": None, "employee_id": e, "name": names.get(e, e), "hours": hours.get(e, ""),
+                    "ansvar": False, "locked": False, "start": "", "end": "", "mellom": False, "category": "",
+                    "function_id": fid, "worktable_id": None, "utpost": False, "oncall": short_name.get(fid),
+                    "oncall_only": True})
     for people in cells.values():
         people.sort(key=lambda p: (p["start"], p["name"].lower()))
 
@@ -183,8 +213,47 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
                               "function_id": fid, "worktable_id": None, "kind": "fn",
                               "fleksibel": f["staffing_mode"] == "adhoc", "used": used, "highlight": f["highlight"] == "yes", "cells": row_cells,
                               "behov": behov})
+        if zone["zone_id"] == "utpost":
+            grid_rows = [{"row_id": f["function_id"], "label": f["name"], "function_id": f["function_id"],
+                          "worktable_id": None, "kind": "utpost", "used": False, "highlight": False,
+                          "cells": {c["key"]: cells.get((f["function_id"], c["key"]), []) for c in columns},
+                          "behov": {c["key"]: False for c in columns}} for f in utpost_fns]
+            for r in grid_rows:
+                r["used"] = any(r["cells"].values())
+        if zone["zone_id"] == "adhoc" and ushifts:
+            pool = {c["key"]: cells.get(("utpost-pool", c["key"]), []) for c in columns}
+            grid_rows.append({"row_id": "utpost-pool", "label": "Fleksibel – utposter", "function_id": "utpost-pool",
+                              "worktable_id": None, "kind": "pool", "fleksibel": True, "used": any(pool.values()),
+                              "highlight": False, "cells": pool, "behov": {c["key"]: False for c in columns}})
         if grid_rows:
             zones.append({"zone_id": zone["zone_id"], "name": zone["name"], "rows": grid_rows})
+
+    # -- beside the grid on paper (R37): Fleksibel, and the utposter with who is there or on call
+    def people_in(row_ids, entries=lambda p: True) -> list[dict]:
+        seen, out = set(), []
+        for z in zones:
+            for r in z["rows"]:
+                if r["row_id"] not in row_ids:
+                    continue
+                for c in columns:
+                    for p in r["cells"][c["key"]]:
+                        if p["employee_id"] not in seen and entries(p):
+                            seen.add(p["employee_id"])
+                            out.append(p)
+        return out
+    adhoc_row = planner.plan_structure(conn)["adhoc"]
+    fleksibel = [{"name": p["name"], "hours": p["hours"]} for p in people_in({adhoc_row})]
+    utpost_side = []
+    for f in utpost_fns:
+        there = people_in({f["function_id"]}, lambda p: not p.get("oncall_only"))
+        calls = people_in({f["function_id"]}, lambda p: bool(p.get("oncall_only")))
+        if there or calls:
+            utpost_side.append({"name": f["name"], "people": [{"name": p["name"], "hours": p["hours"]} for p in there],
+                                "oncall": [{"name": p["name"], "hours": p["hours"]} for p in calls]})
+    loose = people_in({"utpost-pool"})
+    if loose:                                     # an utpost shift not yet put on a particular utpost
+        utpost_side.append({"name": "Utpost ikke valgt", "people": [{"name": p["name"], "hours": p["hours"]}
+                                                                   for p in loose], "oncall": []})
 
     # -- outside the grid: night/weekend crew, utposter
     crew = service.unplaced_crew(conn, date)
@@ -211,6 +280,7 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         "published": status["status"] == "published",
         "has_plan": bool(rows) or service.plan_day_row(conn, date) is not None,
         "columns": columns, "zones": zones, "crew": crew_out, "utpost": utpost,
+        "fleksibel": fleksibel, "utpost_side": utpost_side,
         "ansvar": [{"name": names.get(e, e), "span": f"{short(a)}–{short(b)}"} for e, a, b in holds],
         "day_info": service.day_info(conn, date),
     }

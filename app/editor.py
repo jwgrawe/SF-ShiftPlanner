@@ -35,6 +35,8 @@ def _snapshot(conn: sqlite3.Connection, date: dt.date) -> str:
             "SELECT employee_id, start, end, locked, source FROM ansvar_assignments WHERE plan_date = ?", (d,))],
         "absences": [dict(r) for r in conn.execute(
             "SELECT absence_id, employee_id, date, start, end, type, note FROM absences WHERE date = ?", (d,))],
+        "oncall": [dict(r) for r in conn.execute(
+            "SELECT employee_id, function_id FROM oncall WHERE plan_date = ?", (d,))],
     })
 
 
@@ -76,6 +78,10 @@ def undo(conn: sqlite3.Connection, date: dt.date) -> str:
                 "INSERT INTO absences (absence_id, employee_id, date, start, end, type, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 [(a["absence_id"], a["employee_id"], a["date"], a["start"], a["end"], a["type"], a["note"])
                  for a in before["absences"]])
+        if "oncall" in before:                       # (snapshots from before R37 had none)
+            conn.execute("DELETE FROM oncall WHERE plan_date = ?", (d,))
+            conn.executemany("INSERT INTO oncall (plan_date, employee_id, function_id) VALUES (?, ?, ?)",
+                             [(d, o["employee_id"], o["function_id"]) for o in before["oncall"]])
         conn.execute("DELETE FROM plan_edits WHERE edit_id = ?", (row["edit_id"],))
     return row["label"]
 
@@ -152,7 +158,8 @@ def _row_target(conn: sqlite3.Connection, row_id: str) -> tuple[str, str | None,
         if table is None:
             raise EditError("Ukjent arbeidsbord.")
         return planner.plan_structure(conn)["remainder"], table["row_id"], table["name"]
-    fn = conn.execute("SELECT * FROM functions WHERE function_id = ? AND active = 'yes'", (row_id,)).fetchone()
+    fn = conn.execute("SELECT * FROM functions WHERE function_id = ? AND (active = 'yes' OR zone_id = 'utpost')",
+                      (row_id,)).fetchone()
     if fn is None:
         raise EditError("Ukjent funksjon.")
     return fn["function_id"], None, fn["name"]
@@ -489,7 +496,9 @@ def editor_extras(conn: sqlite3.Connection, date: dt.date, grid: dict) -> dict:
                                                  "locked": False, "manual": False})
         p["locked"] |= bool(r["locked"])
         p["manual"] |= r["source"] == "manuell"
-    return {"counts": counts, "zone_counts": zone_counts, "people": people}
+    oncall = {r[0]: r[1] for r in conn.execute("SELECT employee_id, function_id FROM oncall WHERE plan_date = ?",
+                                               (date.isoformat(),))}
+    return {"counts": counts, "zone_counts": zone_counts, "people": people, "oncall": oncall}
 
 
 # ------------------------------------------------------------------ an extra on duty (R36)
@@ -582,3 +591,54 @@ def add_extra(conn: sqlite3.Connection, date: dt.date, employee_id: str = "", fi
              else "kommer med når planen for dagen lages")
     return (f"{who}. {name} er på jobb {plangrid.short(a)}–{plangrid.short(b)} og {where}. "
             "Vakten fjernes under Endringer i vaktlisten.")
+
+
+# ------------------------------------------------------------------ utposter (R37)
+def _utpost(conn: sqlite3.Connection, function_id: str) -> sqlite3.Row:
+    fn = conn.execute("SELECT * FROM functions WHERE function_id = ? AND zone_id = 'utpost'", (function_id,)).fetchone()
+    if fn is None:
+        raise EditError("Ukjent utpost.")
+    return fn
+
+
+def place_utpost(conn: sqlite3.Connection, date: dt.date, employee_id: str, target: str) -> str:
+    """Someone on an utpost shift code onto an utpost for the whole shift – or
+    back to «Fleksibel – utposter» (target «utpost-pool»)."""
+    shift = planner.utpost_shifts(conn, date).get(employee_id)
+    if shift is None:
+        raise EditError("Personen har ikke en utpostvakt denne dagen.")
+    if not conn.execute("SELECT 1 FROM plan_days WHERE plan_date = ?", (date.isoformat(),)).fetchone():
+        raise EditError("Lag planen for dagen først.")
+    name = _name(conn, employee_id)
+    label = "Fleksibel – utposter" if target == "utpost-pool" else _utpost(conn, target)["name"]
+    with conn:
+        _remember(conn, date, f"{name} til {label}")
+        conn.execute("DELETE FROM assignments WHERE plan_date = ? AND employee_id = ?", (date.isoformat(), employee_id))
+        if target != "utpost-pool":
+            conn.execute("INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source) "
+                         "VALUES (?, ?, ?, ?, ?, 1, 'manuell')",
+                         (date.isoformat(), employee_id, target, shift["start"], shift["end"]))
+        _touched(conn, date)
+    return f"{name} er satt på {label}."
+
+
+def set_oncall(conn: sqlite3.Connection, date: dt.date, employee_id: str, function_id: str) -> str:
+    """☎: the person stays where they are, and can be called to the utpost
+    the whole shift (empty function_id: no longer)."""
+    name = _name(conn, employee_id)
+    on_duty = set(planner.day_shifts(conn, date)) | set(planner.utpost_shifts(conn, date))
+    if employee_id not in on_duty:
+        raise EditError(f"{name} er ikke på jobb denne dagen.")
+    with conn:
+        if function_id:
+            fn = _utpost(conn, function_id)
+            _remember(conn, date, f"{name} kan tilkalles til {fn['name']}")
+            conn.execute("INSERT OR REPLACE INTO oncall (plan_date, employee_id, function_id) VALUES (?, ?, ?)",
+                         (date.isoformat(), employee_id, function_id))
+            text = f"{name} står der den står, og kan tilkalles til {fn['name']} (☎)."
+        else:
+            _remember(conn, date, f"{name} kan ikke lenger tilkalles")
+            conn.execute("DELETE FROM oncall WHERE plan_date = ? AND employee_id = ?", (date.isoformat(), employee_id))
+            text = f"{name} kan ikke lenger tilkalles til en utpost."
+        _touched(conn, date)
+    return text

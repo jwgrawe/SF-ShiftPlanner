@@ -1227,12 +1227,12 @@ button.pe-chip-btn:hover { box-shadow: 0 0 0 2px var(--accent-soft); }
 button.pe-chip-btn.open { box-shadow: 0 0 0 2px var(--accent); }
 
 /* R36: a mellomvakt in the grid – the middle two columns, marked «M» */
-.pg-m { display: inline-block; margin-left: 0.25em; padding: 0 0.3em; border-radius: 3px; font-size: 0.72em; font-weight: 800;
-  line-height: 1.3; vertical-align: 0.1em; background: #35525f; color: #fff; }
+.pg-m { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box;
+  min-width: 1.5em; height: 1.5em; margin-left: 0.25em; padding: 0.08em 0.25em 0; border-radius: 3px;
+  font-size: 0.72em; font-weight: 800; line-height: 1; vertical-align: 0.05em; background: #35525f; color: #fff; }
 /* R36: Fleksibel at the top of the editor */
 .pg-zone.adhoc .pg-zonehead th { background: #6b7a83; color: #fff; }
 .pg-zone.adhoc .pe-cell { background: #f3f5f6; min-height: 2.2rem; }
-.pe-flexhint { font-weight: 400; text-transform: none; letter-spacing: 0; opacity: 0.85; }
 /* R36: an extra on duty, added from the plan */
 .pe-extra-form, .pe-extra-new { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: flex-end; margin-top: 0.4rem; }
 .pe-extra-form label, .pe-extra-new label { display: flex; flex-direction: column; font-size: 0.85rem; gap: 0.15rem; }
@@ -1242,3 +1242,31 @@ button.pe-chip-btn.open { box-shadow: 0 0 0 2px var(--accent); }
 .pe-extra-new { border-top: 1px dashed var(--line); padding-top: 0.5rem; }
 .pe-extra-new p { flex-basis: 100%; margin: 0; }
 .pe-extra-new label.vk-check { flex-direction: row; align-items: center; }
+
+/* ---- R37: ☎ on call to an utpost – a sharp blue, unlike the utpost ochre */
+.pg-phone { width: 0.95em; height: 0.95em; vertical-align: -0.12em; color: #0a5bd8; flex: none; }
+.pg-call { margin-left: 0.25em; }
+.pg-call .pg-phone { color: #0a5bd8; }
+.pe-callchip { display: flex; align-items: center; gap: 0.25em; color: #0a3f94; font-style: normal; }
+.pe-callchip small { color: #5a6b74; }
+.pe-callx { margin-left: auto; border: none; background: none; color: #5a6b74; cursor: pointer; font-size: 1.05em;
+  line-height: 1; padding: 0 0.2em; }
+.pe-callx:hover { color: #b3261e; }
+.pg-zone.utpost .pg-zonehead th { background: var(--z-utpost); color: #fff; }
+.pg-box.pg-utpostbox h3 { margin: 1.2mm 0 0.4mm; font-size: 8.5pt; font-weight: 800; color: #7a5c22; }
+.pg-box.pg-utpostbox h3:first-of-type { margin-top: 0; }
+.pg-box .pg-oncall { display: flex; align-items: center; gap: 0.3em; }
+@media print { .pg-phone { color: #0a5bd8 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
+
+/* the board: Fleksibel and the utposter beside the plan when the screen is wide (R37) */
+body.display .d-layout { flex: 1; display: flex; flex-direction: column; }
+body.display .d-side { flex: 1; display: flex; flex-direction: column; }
+@media (orientation: landscape) {
+  body.display .d-layout { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 0 1.1em;
+    align-items: stretch; }
+}
+body.display .zone.adhoc > header { background: #6b7a83; }
+body.display .d-call { display: inline-flex; margin: 0 0.25em; }
+body.display .d-call .pg-phone { color: #3d8bff; }
+body.display.lys .d-call .pg-phone { color: #0a5bd8; }
+body.display .d-who { display: inline-flex; align-items: center; }

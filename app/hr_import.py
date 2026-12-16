@@ -920,10 +920,12 @@ class Rebuild:
         for row in conn.execute("SELECT DISTINCT plan_date FROM assignments WHERE plan_date >= ?",
                                 (self.today.isoformat(),)).fetchall():
             date = dt.date.fromisoformat(row["plan_date"])
-            on_duty = planner.day_shifts(conn, date)
+            on_duty = set(planner.day_shifts(conn, date)) | set(planner.utpost_shifts(conn, date))
+            conn.execute(f"DELETE FROM oncall WHERE plan_date = ? AND employee_id NOT IN "
+                         f"({','.join('?' * len(on_duty)) or 'NULL'})", (row["plan_date"], *on_duty))
             gone = sorted({r["employee_id"] for r in conn.execute(
                 "SELECT employee_id FROM assignments WHERE plan_date = ?", (row["plan_date"],))}
-                - set(on_duty))
+                - on_duty)
             if not gone:
                 continue
             conn.executemany("DELETE FROM assignments WHERE plan_date = ? AND employee_id = ?",
@@ -1108,7 +1110,7 @@ def purge(conn: sqlite3.Connection, today: dt.date | None = None) -> int:
                 _unlink(f["stored_path"] + ".txt")
         conn.execute("DELETE FROM import_cells WHERE export_date < ?", (cutoff,))
         for table, column in (("roster", "date"), ("roster_pending", "date"),
-                              ("assignments", "plan_date"), ("ansvar_assignments", "plan_date"), ("plan_edits", "plan_date"),
+                              ("assignments", "plan_date"), ("ansvar_assignments", "plan_date"), ("oncall", "plan_date"), ("plan_edits", "plan_date"),
                               ("plan_days", "plan_date"),
                               ("absences", "date"), ("day_info", "plan_date")):
             conn.execute(f"DELETE FROM {table} WHERE {column} < ?", (cutoff,))

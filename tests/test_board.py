@@ -16,14 +16,16 @@ from app import db, demo, importer, kiosk, planner, service  # noqa: E402
 MODEL_KEYS = {"now", "plan_date", "day_kind", "zones", "next_change", "arrivals", "adhoc_crew",
               "day_info", "has_plan", "ansvar_now"}
 ANSVAR_KEYS = {"display_name", "until"}
-ZONE_KEYS = {"zone_id", "name", "functions", "adhoc_zone", "optional"}
+ZONE_KEYS = {"zone_id", "name", "functions", "adhoc_zone", "optional", "side"}   # side: beside the plan (R37)
 FUNCTION_KEYS = {"function_name", "adhoc", "order", "people"}
-PERSON_KEYS = {"display_name", "next", "ansvar"}
+PERSON_KEYS = {"display_name", "next", "ansvar",
+               "oncall", "oncall_only"}        # ☎: which utpost they can be called to (R37)
 NEXT_KEYS = {"short_name", "zone_id", "zone_name", "time"}
 ARRIVAL_KEYS = {"display_name", "function_name", "zone_id"}
 CREW_KEYS = {"display_name", "hours", "ansvar"}
 # Everything the board template may refer to (besides loop variables).
-TEMPLATE_NAMES = MODEL_KEYS | {"preview", "theme", "zone", "fn", "person", "arrival", "loop"}
+TEMPLATE_NAMES = MODEL_KEYS | {"preview", "theme", "zone", "fn", "person", "arrival", "loop",
+                              "macro", "endmacro", "from", "import", "phone", "zone_section"}
 
 
 class BoardContentTest(unittest.TestCase):

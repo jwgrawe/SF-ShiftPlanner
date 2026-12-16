@@ -1,6 +1,9 @@
 {# The day as a grid (D134): shift groups across, split at their rotation time;
    the department's rows down. Shared by the printout and the plan editor, so
    they look the same. `g` is plangrid.build(). Public content only. #}
+{# R37: the ☎ mark – someone who can be called to an utpost. A sharp blue, unlike the utpost ochre. #}
+{% macro phone() %}<svg class="pg-phone" viewBox="0 0 24 24" width="1em" height="1em" aria-label="kan tilkalles" role="img"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.6a1 1 0 0 1-.25 1z"/></svg>{% endmacro %}
+
 {% macro grid(g) %}
 <table class="pg">
   <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
@@ -12,7 +15,8 @@
     <tr class="pg-halves"><th></th>
       {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
   </thead>
-  {% for zone in g.zones if zone.zone_id != 'adhoc' or zone.rows|selectattr('used')|list %}
+  {# Fleksibel and the utposter stand beside the grid (R37), so the sheet stays wide rather than tall #}
+  {% for zone in g.zones if zone.zone_id not in ('adhoc', 'utpost') %}
   <tbody class="pg-zone {{ zone.zone_id }}">
     <tr class="pg-zonehead"><th colspan="{{ g.columns|length + 1 }}">{{ zone.name }}</th></tr>
     {% for row in zone.rows %}
@@ -22,7 +26,7 @@
       {% for c in g.columns %}
         {% set people = row.cells[c.key] %}
         <td class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}">
-          {% for p in people %}<div class="pg-p{% if p.ansvar %} pg-ansvar{% endif %}"><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt">M</span>{% endif %} <small>{{ p.hours }}</small></div>{% endfor %}
+          {% for p in people %}<div class="pg-p{% if p.ansvar %} pg-ansvar{% endif %}"><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt">M</span>{% endif %} <small>{{ p.hours }}</small>{% if p.oncall %}<span class="pg-call">{{ phone() }}</span>{% endif %}</div>{% endfor %}
           {% if not people and row.behov[c.key] %}<div class="pg-behov">etter behov</div>{% endif %}
         </td>
       {% endfor %}
@@ -45,7 +49,19 @@
     <ul class="pg-crew">{% for p in g.crew %}<li class="{% if p.ansvar %}pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}{% if g.columns and p.category != "Nattevakt" %} · {{ p.category }}{% endif %}</small></li>{% endfor %}</ul>
   </section>
   {% endif %}
-  {% if g.utpost %}
+  {% if g.fleksibel %}
+  <section class="pg-box pg-flexbox"><h2>Fleksibel <span>avklar med leder</span></h2>
+    <ul>{% for p in g.fleksibel %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+  {% if g.columns and g.utpost_side %}
+  <section class="pg-box pg-utpostbox"><h2>Utposter</h2>
+    {% for u in g.utpost_side %}<h3>{{ u.name }}</h3>
+    <ul>{% for p in u.people %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}
+        {% for p in u.oncall %}<li class="pg-oncall">{{ phone() }}<b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
+    {% endfor %}
+  </section>
+  {% elif g.utpost and not g.columns %}
   <section class="pg-box"><h2>Utposter</h2>
     <ul>{% for p in g.utpost %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
   </section>

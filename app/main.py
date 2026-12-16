@@ -409,6 +409,7 @@ def _grid_model(conn, plan_date: dt.date) -> dict:
                                for e, s in shifts.items()), key=lambda p: p["name"].lower()),
         "away": absences_mod.day_absences(conn, plan_date),
         "extra_people": editor.extra_people(conn),
+        "utposts": [{"id": f["function_id"], "name": f["name"]} for f in planner.utposts(conn)],
         "summary": _plan_summary(conn, plan_date),
         # ansvarsvakt chosen by hand in the editor (R33: the reset is only offered then)
         "ansvar_manual": [r[0] for r in conn.execute(
@@ -477,6 +478,10 @@ async def plan_grid_change(request: Request):
                 message = editor.add_extra(conn, plan_date, str(form.get("ansatt", "")).strip(),
                                            str(form.get("fornavn", "")), str(form.get("etternavn", "")),
                                            form.get("vikar") == "1", str(form.get("fra", "")), str(form.get("til", "")))
+            elif op == "utpost":
+                message = editor.place_utpost(conn, plan_date, who, str(form.get("rad", "")).strip())
+            elif op == "tilkalling":
+                message = editor.set_oncall(conn, plan_date, who, str(form.get("utpost", "")).strip())
             elif op == "fravaer-fjern":
                 message = editor.remove_absence(conn, plan_date, int(str(form.get("fravaer", "0")) or 0))
             elif op == "angre":
@@ -590,6 +595,7 @@ async def plan_delete(request: Request):
         with conn:
             conn.execute("DELETE FROM assignments WHERE plan_date = ?", (plan_date.isoformat(),))
             conn.execute("DELETE FROM ansvar_assignments WHERE plan_date = ?", (plan_date.isoformat(),))
+            conn.execute("DELETE FROM oncall WHERE plan_date = ?", (plan_date.isoformat(),))
             conn.execute("DELETE FROM plan_edits WHERE plan_date = ?", (plan_date.isoformat(),))
             conn.execute("DELETE FROM plan_days WHERE plan_date = ?", (plan_date.isoformat(),))
             applog.log(conn, "plan", f"Utkast slettet: {plan_date:%d.%m.%Y}.")

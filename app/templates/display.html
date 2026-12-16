@@ -3,6 +3,34 @@
 {% block body_class %}display{% if theme == 'lys' %} lys{% endif %}{% endblock %}
 {% block header %}{% endblock %}
 {% block head %}{% if not preview %}<meta http-equiv="refresh" content="60">{% endif %}{% endblock %}
+{% from "_plangrid.html" import phone %}
+{% macro zone_section(zone, day_kind) %}
+    {% if zone.functions or (day_kind == "weekday" and not zone.optional) %}
+    <section class="zone {{ zone.zone_id }}">
+      <header>
+        {{ zone.name }}
+        {% if zone.adhoc_zone %}<span class="adhoc-tag">fordeles ad hoc</span>{% endif %}
+      </header>
+      <div class="fngroup">
+        {% for fn in zone.functions %}
+          <div class="fnname">{{ fn.function_name }}</div>
+          <ul class="people">
+            {% for person in fn.people %}
+              <li>
+                <span class="d-who">{% if person.oncall_only %}<span class="d-call">{{ phone() }}</span>{% endif %}<span class="pname{% if person.ansvar %} ansvar{% endif %}">{{ person.display_name }}</span>{% if person.oncall %}<span class="d-call" title="Kan tilkalles til {{ person.oncall }}">{{ phone() }}</span>{% endif %}</span>
+                {% if person.next %}
+                  <span class="nextchip {{ person.next.zone_id }}">→ {{ person.next.zone_name }} ({{ person.next.short_name }}){% if person.next.time %} {{ person.next.time }}{% endif %}</span>
+                {% endif %}
+              </li>
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="muted">–</p>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+{% endmacro %}
 {% block content %}
   <div class="top">
     <h1>Fordeling, SF</h1>
@@ -24,34 +52,12 @@
     <p class="empty">Ingen publisert plan for denne dagen ennå.</p>
   {% endif %}
 
-  {% for zone in zones %}
-    {% if zone.functions or (day_kind == "weekday" and not zone.optional) %}
-    <section class="zone {{ zone.zone_id }}">
-      <header>
-        {{ zone.name }}
-        {% if zone.adhoc_zone %}<span class="adhoc-tag">fordeles ad hoc</span>{% endif %}
-      </header>
-      <div class="fngroup">
-        {% for fn in zone.functions %}
-          <div class="fnname">{{ fn.function_name }}</div>
-          <ul class="people">
-            {% for person in fn.people %}
-              <li>
-                <span class="pname{% if person.ansvar %} ansvar{% endif %}">{{ person.display_name }}</span>
-                {% if person.next %}
-                  <span class="nextchip {{ person.next.zone_id }}">→ {{ person.next.zone_name }} ({{ person.next.short_name }}){% if person.next.time %} {{ person.next.time }}{% endif %}</span>
-                {% endif %}
-              </li>
-            {% endfor %}
-          </ul>
-        {% else %}
-          <p class="muted">–</p>
-        {% endfor %}
-      </div>
-    </section>
-    {% endif %}
-  {% endfor %}
-
+  <div class="d-layout">
+  <div class="d-main">
+  {% for zone in zones if not zone.side %}{{ zone_section(zone, day_kind) }}{% endfor %}
+  </div>
+  <aside class="d-side">
+  {% for zone in zones if zone.side %}{{ zone_section(zone, day_kind) }}{% endfor %}
   {% if adhoc_crew %}
     <section class="zone ren">
       <header>På jobb <span class="adhoc-tag">fordeles etter behov</span></header>
@@ -83,6 +89,9 @@
       </ul>
     </section>
   {% endif %}
+  </div>
+
+  </aside>
   </div>
 
   <script>

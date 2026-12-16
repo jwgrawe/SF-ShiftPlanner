@@ -83,7 +83,7 @@ class DayProblem:
     side_b: frozenset                           # swap: Arbeidsbord – the pool
     etter_behov: frozenset                      # (post, category) not named
     planned_posts: frozenset                    # posts the planner may use at all
-    locked: dict = field(default_factory=dict)  # (person, half) -> (post, worktable)
+    locked: dict = field(default_factory=dict)  # (person, half) -> (post, worktable, source)
     previous: dict = field(default_factory=dict)  # (person, half) -> post in the plan before re-planning
     handover: frozenset = frozenset()             # slots where two shift groups overlap (14–15): not «too many»
     ansvar_posts: dict = field(default_factory=dict)   # post -> 1 (preferred) / 2: where a non-DK ansvarsvakt stands
@@ -93,6 +93,7 @@ class DayProblem:
     choice: dict = field(default_factory=dict)    # «Avvik og tiltak»
     exposure: dict = field(default_factory=dict)  # see build()
     bord_capacity: int = 0                         # Arbeidsbord's stations (R36); 0 = no limit
+    utposts: frozenset = frozenset()               # placed by hand only (R37): time there is time away
 
     def halves_of(self, person: str) -> list[Half]:
         return [h for h in self.halves if h.person == person]
@@ -151,6 +152,14 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
                           "AND start <> ''", (date_str,)):
         a = _dt(date, r["start"])
         holes.setdefault(r["employee_id"], []).append((a, _dt(date, r["end"], after=a)))
+    # time put on an utpost by hand (R37) is time away from the department's plan
+    utposts = frozenset(r["function_id"] for r in planner.utposts(conn))
+    for r in conn.execute(f"SELECT employee_id, start, end FROM assignments WHERE plan_date = ? AND function_id IN "
+                          f"({','.join('?' * len(utposts)) or 'NULL'})", (date_str, *utposts)):
+        a = _dt(date, r["start"])
+        if a.time() < domain.OPERATIONAL_DAY_START:
+            a += dt.timedelta(days=1)
+        holes.setdefault(r["employee_id"], []).append((a, _dt(date, r["end"], after=a)))
 
     people, halves = {}, []
     for e, s in shifts.items():
@@ -205,16 +214,33 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
     planned_posts = frozenset(demand_posts | set(structure["zone_fill"].values())
                               | ({structure["remainder"]} if structure["remainder"] else set()))
 
+    # Locked rows (R37 sweep): a half is locked to the place that holds most of
+    # its hours, if that is at least half of them – so a lock survives a shift
+    # that got shorter or a rotation time that moved, and is then rewritten to
+    # fit the half instead of being kept beside it.
     locked, previous = {}, {}
+    held: dict[tuple, dict] = {}
     for r in conn.execute("SELECT * FROM assignments WHERE plan_date = ?", (date_str,)):
+        if r["function_id"] in utposts:
+            continue                          # a hole above, not a placement
         a = _dt(date, r["start"])
-        half = next((h for h in halves if h.person == r["employee_id"] and h.start <= a < h.end), None)
-        if half is None:
-            continue
+        b = _dt(date, r["end"], after=a)
+        mine = [h for h in halves if h.person == r["employee_id"]]
         if r["locked"]:
-            locked[half.key] = (r["function_id"], r["worktable_id"])
-        elif not fresh:                       # «lag hele planen på nytt»: no regard for the old one (D152)
+            for h in mine:
+                overlap = sum(max(0.0, (min(y, b) - max(x, a)).total_seconds() / 3600) for x, y in h.pieces)
+                if overlap > 0:
+                    key = (r["function_id"], r["worktable_id"], r["source"])
+                    held.setdefault(h.key, {})[key] = held.get(h.key, {}).get(key, 0.0) + overlap
+            continue
+        half = next((h for h in mine if h.start <= a < h.end), None)
+        if half is not None and not fresh:    # «lag hele planen på nytt»: no regard for the old one (D152)
             previous[half.key] = r["function_id"]
+    for h in halves:
+        if h.key in held:
+            (fn, table, src), hours = max(held[h.key].items(), key=lambda kv: kv[1])
+            if hours >= h.hours / 2 - 1e-9:
+                locked[h.key] = (fn, table, src)
 
     # heavy work (D110): this week's heavy days, and the exposure share over the window
     rules = exposure.settings(conn)
@@ -261,5 +287,6 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
         ansvar_posts=ansvar_posts, ansvar_people=ansvar_people, ansvar_slots=ansvar_slots, previous=previous, choice=contingency.values(conn),
         exposure={"threshold": rules["threshold"], "cap": rules["cap"], "target": rules["target"],
                   "week": week, "load": load, "share": share},
+        utposts=utposts,
         bord_capacity=conn.execute("SELECT COALESCE(SUM(tables), 0) FROM worktables WHERE active = 1").fetchone()[0],
     )

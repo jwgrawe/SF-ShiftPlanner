@@ -195,6 +195,8 @@ def placement_from_rows(problem: DayProblem, rows) -> dict:
     from app import domain
     out = {}
     for r in rows:
+        if r["function_id"] in problem.utposts:
+            continue                          # time on an utpost is time away (R37)
         a = dt.datetime.combine(problem.date, domain.parse_time(r["start"]))
         if a.time() < domain.OPERATIONAL_DAY_START:
             a += dt.timedelta(days=1)

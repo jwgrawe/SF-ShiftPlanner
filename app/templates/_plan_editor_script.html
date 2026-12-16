@@ -94,16 +94,26 @@
     if (!chip) return;
     closeMenu();
     drag = { emp: chip.dataset.emp, col: chip.dataset.col, cat: chip.dataset.cat, name: chip.dataset.name,
-             can: chip.dataset.can, from: chip.closest("td").dataset.row, hours: chip.dataset.hours };
+             can: chip.dataset.can, from: chip.closest("td").dataset.row, hours: chip.dataset.hours,
+             up: chip.dataset.up === "1" };
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", chip.dataset.name);
     chip.classList.add("pe-dragging");
     wrap.querySelectorAll("td.pe-cell").forEach(function (td) {
-      if ((td.dataset.cats || "").indexOf(" " + drag.cat + " ") < 0) td.classList.add("pe-no");
-      else if (drag.can.indexOf(" " + td.dataset.fn + " ") < 0) td.classList.add("pe-nocomp");
+      if (!droppable(td)) td.classList.add("pe-no");
+      else if (td.dataset.kind !== "pool" && drag.can.indexOf(" " + td.dataset.fn + " ") < 0) td.classList.add("pe-nocomp");
       else td.classList.add("pe-ok");
     });
   });
+  // R37: an utpost shift goes to an utpost (or back to its pool) for the whole shift; everyone
+  // else may be dropped on an utpost too – to work there, or to be on call (☎) from where they are
+  function droppable(td) {
+    if (!drag || !td) return false;
+    var kind = td.dataset.kind;
+    if (drag.up) return kind === "utpost" || kind === "pool";
+    if (kind === "pool") return false;
+    return (td.dataset.cats || "").indexOf(" " + drag.cat + " ") >= 0;
+  }
   wrap.addEventListener("dragend", function () {
     drag = null;
     wrap.querySelectorAll(".pe-dragging").forEach(function (c) { c.classList.remove("pe-dragging"); });
@@ -111,7 +121,7 @@
   });
   wrap.addEventListener("dragover", function (e) {
     var td = e.target.closest("td.pe-cell");
-    if (!drag || !td || (td.dataset.cats || "").indexOf(" " + drag.cat + " ") < 0) return;
+    if (!droppable(td)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     wrap.querySelectorAll(".pe-over").forEach(function (c) { if (c !== td) c.classList.remove("pe-over"); });
@@ -119,10 +129,15 @@
   });
   wrap.addEventListener("drop", function (e) {
     var td = e.target.closest("td.pe-cell");
-    if (!drag || !td || (td.dataset.cats || "").indexOf(" " + drag.cat + " ") < 0) return;
+    if (!droppable(td)) return;
     e.preventDefault();
     var d = drag, row = td.dataset.row, col = td.dataset.col;
+    if (d.up) {
+      if (row !== d.from) send({ op: "utpost", ansatt: d.emp, rad: row });
+      return;
+    }
     if (row === d.from && col === d.col) return;
+    if (td.dataset.kind === "utpost") { utpostChoice(e, d, td); return; }
     if (d.can.indexOf(" " + td.dataset.fn + " ") < 0 &&
         !confirm(d.name + " har ikke registrert kompetanse for «" + td.dataset.label + "». Flytte likevel?")) return;
     var halves = Array.prototype.filter.call(wrap.querySelectorAll('td.pe-cell[data-row="' + row + '"]'), function (x) {
@@ -135,6 +150,31 @@
     });
   });
 
+  function utpostChoice(e, d, td) {
+    menu.innerHTML = "";
+    var h = document.createElement("div"); h.className = "pe-mh";
+    h.innerHTML = "<b></b> <small></small>"; h.querySelector("b").textContent = d.name + " → " + td.dataset.label;
+    h.querySelector("small").textContent = d.hours; menu.appendChild(h);
+    item("☎ Kan tilkalles hit – blir der den står", function () {
+      closeMenu(); send({ op: "tilkalling", ansatt: d.emp, utpost: td.dataset.fn });
+    });
+    item("Jobber her " + (td.dataset.colname === "FØR" ? "før" : "etter") + " rulleringen", function () {
+      closeMenu(); send({ op: "flytt", ansatt: d.emp, kolonne: td.dataset.col, rad: td.dataset.row });
+    });
+    item("Jobber her hele vakten (" + d.hours + ")", function () {
+      closeMenu(); send({ op: "flytt", ansatt: d.emp, kolonne: td.dataset.col, rad: td.dataset.row, hele: "1" });
+    });
+    item("Avbryt", closeMenu, "pe-mi-close");
+    menu.hidden = false;
+    var x = Math.min(e.clientX + 4, window.innerWidth - menu.offsetWidth - 8);
+    var y = Math.min(e.clientY + 4, window.innerHeight - menu.offsetHeight - 8);
+    menu.style.left = Math.max(8, x) + "px"; menu.style.top = Math.max(8, y) + "px";
+  }
+  wrap.addEventListener("click", function (e) {
+    var x = e.target.closest(".pe-callx");
+    if (x) send({ op: "tilkalling", ansatt: x.dataset.emp, utpost: "" });
+  });
+
   // ---- an extra on duty (R36): a known person from the list, or a new one
   function extraId() {
     var v = (document.getElementById("pe-extra-who") || {}).value || "";
@@ -145,11 +185,15 @@
     if (e.target.id !== "pe-extra-who") return;
     var typed = e.target.value.trim(), known = extraId();
     document.getElementById("pe-extra-new").hidden = !typed || !!known;
-    if (typed && !known && !document.getElementById("pe-extra-first").value) {
-      var parts = typed.split(/\s+/);                     // a guess the manager can correct
+    if (typed && !known && !extraEdited) {                // a guess that follows the typing until corrected
+      var parts = typed.split(/\s+/);
       document.getElementById("pe-extra-first").value = parts.slice(0, -1).join(" ") || parts[0];
       document.getElementById("pe-extra-last").value = parts.length > 1 ? parts[parts.length - 1] : "";
     }
+  });
+  var extraEdited = false;
+  wrap.addEventListener("input", function (e) {
+    if (e.target.id === "pe-extra-first" || e.target.id === "pe-extra-last") extraEdited = true;
   });
   wrap.addEventListener("click", function (e) {
     if (!e.target.closest("#pe-extra-send")) return;
@@ -252,15 +296,38 @@
     var h = document.createElement("div"); h.className = "pe-mh";
     h.innerHTML = "<b></b> <small></small>"; h.querySelector("b").textContent = name;
     h.querySelector("small").textContent = chip.dataset.hours; menu.appendChild(h);
-    item("Hvorfor står " + name + " her?", function () { closeMenu(); why(emp); });
-    item("Gjør til ansvarsvakt (hele vakten)", function () { closeMenu(); send({ op: "ansvar", ansatt: emp }); });
-    item("Meld borte …", function () { closeMenu(); awayFor(emp); });
-    item(locked ? "Lås opp plasseringen" : "Lås plasseringen", function () {
+    var up = chip.dataset.up === "1";
+    if (!up) {
+      item("Hvorfor står " + name + " her?", function () { closeMenu(); why(emp); });
+      item("Gjør til ansvarsvakt (hele vakten)", function () { closeMenu(); send({ op: "ansvar", ansatt: emp }); });
+    }
+    if (!up) item("Meld borte …", function () { closeMenu(); awayFor(emp); });
+    var ups = JSON.parse(document.getElementById("pe").dataset.utposts || "[]");
+    if (ups.length) {                                          // R37: ☎ on call to an utpost
+      var calls = document.createElement("div"); calls.className = "pe-sub"; calls.hidden = true;
+      item(chip.dataset.oncall ? "☎ Tilkalling (endre) …" : "☎ Kan tilkalles til utpost …",
+           function () { calls.hidden = !calls.hidden; }, "pe-mi-open");
+      ups.forEach(function (u) {
+        if (u.id === chip.closest("td").dataset.fn) return;
+        var b = document.createElement("button"); b.type = "button"; b.className = "pe-mi";
+        b.textContent = (u.id === chip.dataset.oncall ? "✓ " : "") + u.name;
+        b.onclick = function (ev) { ev.stopPropagation(); closeMenu(); send({ op: "tilkalling", ansatt: emp, utpost: u.id }); };
+        calls.appendChild(b);
+      });
+      if (chip.dataset.oncall) {
+        var off = document.createElement("button"); off.type = "button"; off.className = "pe-mi";
+        off.textContent = "Ikke tilkalling";
+        off.onclick = function (ev) { ev.stopPropagation(); closeMenu(); send({ op: "tilkalling", ansatt: emp, utpost: "" }); };
+        calls.appendChild(off);
+      }
+      menu.appendChild(calls);
+    }
+    if (!up) item(locked ? "Lås opp plasseringen" : "Lås plasseringen", function () {
       closeMenu(); send({ op: locked ? "laas-opp" : "laas", ansatt: emp });
     });
     var seen = {}, partners = [];
     wrap.querySelectorAll('.pe-chip[data-cat="' + chip.dataset.cat + '"]').forEach(function (c) {
-      if (c.dataset.emp !== emp && !seen[c.dataset.emp]) {
+      if (!up && c.dataset.up !== "1" && c.dataset.emp !== emp && !seen[c.dataset.emp]) {
         seen[c.dataset.emp] = 1;
         partners.push({ emp: c.dataset.emp, name: c.dataset.name, hours: c.dataset.hours });
       }

@@ -396,6 +396,10 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
                     "zone_id": row["zone_id"],
                 })
 
+    # R37: who can be called to an utpost (☎), among those at work now
+    oncall = {r["employee_id"]: (r["function_id"], r["short_name"]) for r in conn.execute(
+        "SELECT o.employee_id, o.function_id, f.short_name FROM oncall o JOIN functions f USING (function_id) "
+        "WHERE o.plan_date = ?", (plan_date.isoformat(),))} if has_plan else {}
     zones: list[dict] = []
     for zone in conn.execute("SELECT * FROM zones ORDER BY sort_order"):
         functions: dict[str, dict] = {}
@@ -412,13 +416,29 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
                 "display_name": row["display_name"],
                 "next": next_move(row["employee_id"], row["function_id"]),
                 "ansvar": row["employee_id"] == holder_now,
+                "oncall": oncall.get(row["employee_id"], (None, None))[1],
             })
+        if zone["zone_id"] == "utpost":
+            names = {f["function_id"]: f for f in conn.execute("SELECT * FROM functions WHERE zone_id = 'utpost'")}
+            seen = set()
+            for row in active:
+                fid = oncall.get(row["employee_id"], (None,))[0]
+                if fid in names and row["employee_id"] not in seen:
+                    seen.add(row["employee_id"])
+                    entry = functions.setdefault(fid, {"function_name": names[fid]["name"], "adhoc": False,
+                                                       "order": names[fid]["sort_order"], "people": []})
+                    entry["people"].append({"display_name": row["display_name"], "next": None,
+                                            "ansvar": False, "oncall_only": True})
         function_list = sorted(functions.values(), key=lambda f: f["order"])
         has_active_functions = conn.execute(
             "SELECT COUNT(*) FROM functions WHERE zone_id = ? AND active = 'yes'",
             (zone["zone_id"],),
         ).fetchone()[0]
-        if has_active_functions:
+        if zone["zone_id"] == "utpost":                # R37: placed by hand; shown when someone is there
+            if function_list:
+                zones.append({"zone_id": "utpost", "name": zone["name"], "functions": function_list,
+                              "adhoc_zone": False, "optional": True, "side": True})
+        elif has_active_functions:
             only_adhoc = not conn.execute(
                 "SELECT COUNT(*) FROM functions WHERE zone_id = ? AND active = 'yes' "
                 "AND staffing_mode <> 'adhoc'", (zone["zone_id"],)).fetchone()[0]
@@ -426,7 +446,8 @@ def build_display_model(conn: sqlite3.Connection, now: dt.datetime) -> dict:
                 "zone_id": zone["zone_id"], "name": zone["name"],
                 "functions": function_list,
                 "adhoc_zone": bool(function_list) and all(f["adhoc"] for f in function_list),
-                "optional": only_adhoc,          # «Ad hoc» (D115): shown only when used
+                "optional": only_adhoc,          # «Fleksibel» (D115): shown only when used
+                "side": only_adhoc,              # R37: beside the plan on a landscape screen
             })
 
     # Weekend/holiday: the crew largely self-manages (D21) — show the rostered

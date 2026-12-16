@@ -106,6 +106,12 @@ CREATE TABLE IF NOT EXISTS plan_edits (
 CREATE TABLE IF NOT EXISTS ansvar_assignments (
     plan_date TEXT NOT NULL, employee_id TEXT NOT NULL REFERENCES employees(employee_id),
     start TEXT NOT NULL, end TEXT NOT NULL, locked INTEGER NOT NULL DEFAULT 0, source TEXT);
+-- R37: who can be called to an utpost (☎) while placed elsewhere – one
+-- utpost per person and day, the whole shift.
+CREATE TABLE IF NOT EXISTS oncall (
+    plan_date TEXT NOT NULL, employee_id TEXT NOT NULL REFERENCES employees(employee_id),
+    function_id TEXT NOT NULL REFERENCES functions(function_id),
+    PRIMARY KEY (plan_date, employee_id));
 -- How each function is staffed in each shift group (D131, D145):
 -- 'navngitt' (named, as many as Grunnbemanning says) or 'etter_behov'
 -- (nobody named; the zone shares the work). No row = named. A group where
