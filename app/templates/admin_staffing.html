@@ -40,8 +40,10 @@ oppdateres. Endringer gjelder nye forslag – lag forslag på nytt for dager som
 <form method="post" action="/admin/bemanning/bord" class="card" id="bord">
   <h2 class="bm-h">Arbeidsbord</h2>
   <p class="muted small">Radene på planen. En rad er én eller flere arbeidsstasjoner (fysiske bord) for én eller flere
-    avdelinger. De på Arbeidsbord fordeles tilfeldig på radene hver dag (lederne justerer i planen): alle radene får én før noen får to,
-    og rader høyere opp fylles først når det er få. Dra i ⠿ for å endre rekkefølgen.</p>
+    avdelinger. De på Arbeidsbord fordeles tilfeldig på radene hver dag (lederne justerer i planen): hver rad får én
+    før noen rad får to, og radenes rekkefølge her er prioriteten – dra i ⠿ for å endre den. Den som står på Arbeidsbord
+    hele vakten, bytter rad ved rulleringen. Arbeidsbord får aldri flere enn det er arbeidsstasjoner; de som er til overs,
+    settes i «Fleksibel» øverst i planen.</p>
   <table class="bm-tables" id="bm-tables">
     <thead><tr><th></th><th>Navn vist i planen</th><th>Antall arbeidsstasjoner</th><th>Aktiv</th><th>Fjern</th></tr></thead>
     <tbody>

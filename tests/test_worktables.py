@@ -47,9 +47,9 @@ class WorktableTest(unittest.TestCase):
         self.assertEqual((seven["ort"], seven["kop"]), (2, 2))          # the two-table rows next
         twelve = self.counts(self.assign([f"E{i:03d}" for i in range(1, 13)]))
         self.assertEqual(sum(twelve.values()), 12)
-        per_table = {r: twelve[r] / t for r, t in (("orta_kopa", 1), ("ort", 2), ("oye_onh", 1),
-                                                   ("kop", 2), ("hlop_nop", 1))}
-        self.assertLessEqual(max(per_table.values()) - min(per_table.values()), 1)   # fair per table
+        # more than the stations (only by hand now – the planner sends the rest to Fleksibel, R36):
+        # spread over the departments, not per station
+        self.assertLessEqual(max(twelve.values()) - min(twelve.values()), 1)
 
     def test_few_people_fill_the_rows_at_the_top_first(self):
         three = self.counts(self.assign(["E001", "E002", "E003"]))
@@ -61,13 +61,26 @@ class WorktableTest(unittest.TestCase):
         seen = {tuple(sorted((e, row) for (e, _), row in d.items())) for d in days}
         self.assertGreater(len(seen), 1)
 
-    def test_kept_across_the_rotation_and_locked_rows_stay(self):
+    def test_a_whole_shift_on_arbeidsbord_changes_row_once_and_locked_rows_stay(self):
+        """R36: for some variation, whoever is on Arbeidsbord on both sides of the
+        rotation changes row; a locked row stays."""
         people = ["E001", "E002", "E003", "E004", "E005"]
         after = {(e, T11): "ren_arbeidsbord" for e in people}
         out = self.assign(people, extra=after, fixed={("E001", T07): "hlop_nop"})
         self.assertEqual(out[("E001", T07)], "hlop_nop")
-        for e in people:
-            self.assertEqual(out[(e, T07)], out[(e, T11)])
+        changed = [e for e in people if out[(e, T07)] != out[(e, T11)]]
+        self.assertEqual(changed, people)
+        self.assertEqual(Counter(out[(e, T11)] for e in people),
+                         Counter({"orta_kopa": 1, "ort": 1, "oye_onh": 1, "kop": 1, "hlop_nop": 1}))
+
+    def test_no_row_doubled_while_another_is_empty_across_blocks(self):
+        """R36: people already on a row from an earlier block count, so a later
+        block fills the empty departments first."""
+        t1330, t1400 = T07.replace(hour=13, minute=30), T07.replace(hour=14)
+        assigned = {("A", t1330): "ren_arbeidsbord", ("B", t1330): "ren_arbeidsbord", ("C", t1400): "ren_arbeidsbord"}
+        ends = {k: T07.replace(hour=18) for k in assigned}
+        out = planner.assign_worktables(self.conn, DAY, "ren_arbeidsbord", assigned, {}, ends)
+        self.assertEqual(len(set(out.values())), 3)
 
     def test_a_planned_day_gives_everyone_on_arbeidsbord_a_row(self):
         demo.ensure(self.conn)

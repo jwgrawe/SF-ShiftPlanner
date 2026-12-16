@@ -280,7 +280,7 @@ def _write_placement(conn: sqlite3.Connection, date: dt.date, day, placement: di
             pieces[(half.person, a)] = b
             if half.key in day.locked and day.locked[half.key][1]:
                 locked_tables[(half.person, a)] = day.locked[half.key][1]
-    tables = assign_worktables(conn, date_str, plan["remainder"], assigned, locked_tables)
+    tables = assign_worktables(conn, date_str, plan["remainder"], assigned, locked_tables, pieces)
     new_rows = [(date_str, e, post, a.strftime("%H:%M"), pieces[(e, a)].strftime("%H:%M"), 0, source,
                  tables.get((e, a)))
                 for (e, a), post in sorted(assigned.items())
@@ -621,51 +621,65 @@ def suggest_day_greedy(conn: sqlite3.Connection, date: dt.date, source: str = "f
 
 
 def assign_worktables(conn: sqlite3.Connection, date_str: str, function_id: str | None,
-                      assigned: dict, fixed: dict) -> dict:
-    """Worktable rows for those on Arbeidsbord (D133), block by block. A fair
+                      assigned: dict, fixed: dict, ends: dict | None = None) -> dict:
+    """Worktable rows for those on Arbeidsbord (D133, R36), block by block. A fair
     random basis the managers adjust (R26): the order of people differs from
-    day to day; every row gets one before any gets two, a row with two tables
-    gets its second before anyone is doubled up, and whoever stays on
-    Arbeidsbord across the rotation keeps their table. Rows earlier in the
-    list are filled first when there are few."""
+    day to day. Every row (department) gets one before any row gets a second
+    – in the rows' order, which is their priority – and a row's second station
+    only fills when every row has someone. Whoever is on Arbeidsbord on both
+    sides of the rotation changes row once, for some variation (R36)."""
     rows = [dict(r) for r in conn.execute("SELECT * FROM worktables WHERE active = 1 ORDER BY sort_order, name")]
     if not rows or not function_id:
         return {}
     slots = [r["row_id"] for depth in range(1, max(r["tables"] for r in rows) + 1)
              for r in rows if r["tables"] >= depth]
+    order = {r["row_id"]: i for i, r in enumerate(rows)}
     out: dict[tuple[str, dt.datetime], str] = dict(fixed)
     by_start: dict[dt.datetime, list[str]] = defaultdict(list)
     for (e, start), f in assigned.items():
         if f == function_id:
             by_start[start].append(e)
     last: dict[str, str] = {}
+    busy: list[tuple[str, dt.datetime, dt.datetime]] = []   # (row, from, to) of everyone placed so far
     for start in sorted(by_start):
         people = by_start[start]
         taken: dict[str, int] = defaultdict(int)
-        for e in people:                               # locked, or kept across the rotation
-            keep = fixed.get((e, start)) or last.get(e)
-            if keep and any(r["row_id"] == keep for r in rows):
+        if ends:                                       # still there from an earlier block (R36)
+            for row_id, a, b in busy:
+                if a <= start < b:
+                    taken[row_id] += 1
+        for e in people:                               # locked placements stay where they are
+            keep = fixed.get((e, start))
+            if keep and keep in order:
                 out[(e, start)] = keep
                 taken[keep] += 1
         free = sorted((e for e in people if (e, start) not in out),
                       key=lambda e: hashlib.sha1(f"bord|{date_str}|{start:%H%M}|{e}".encode()).hexdigest())
         queue = []
-        for row_id in slots:                          # open slots, in fill order
+        for row_id in slots:                          # open slots, departments first
             if taken[row_id] > 0:
                 taken[row_id] -= 1
             else:
                 queue.append(row_id)
-        tables = {r["row_id"]: r["tables"] for r in rows}
-        order = {r["row_id"]: i for i, r in enumerate(rows)}
         count = Counter(out[(e, start)] for e in people if (e, start) in out)
-        for e in free:
-            if queue:
-                row_id = queue.pop(0)
-            else:                                     # more people than tables: double up where
-                row_id = min(tables, key=lambda r: (count[r] / tables[r], order[r]))   # fewest per table
+        for row_id, a, b in busy:
+            if ends and a <= start < b:
+                count[row_id] += 1
+        for row_id in queue:
+            if not free:
+                break
+            # someone who had another row before the rotation, if there is one
+            e = next((x for x in free if last.get(x) != row_id), free[0])
+            free.remove(e)
             out[(e, start)] = row_id
             count[row_id] += 1
-        last = {e: out[(e, start)] for e in people}
+        for e in free:                                # more people than stations (only by hand, R36):
+            row_id = min(order, key=lambda r: (count[r], order[r]))   # spread over the departments
+            out[(e, start)] = row_id
+            count[row_id] += 1
+        last.update({e: out[(e, start)] for e in people})
+        if ends:
+            busy += [(out[(e, start)], start, ends[(e, start)]) for e in people if (e, start) in ends]
     return out
 
 
