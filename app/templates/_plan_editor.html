@@ -22,6 +22,10 @@
       <span class="pe-badge short">−1</span>/<span class="pe-badge over">+1</span> for få / for mange
     </span>
   </div>
+  {% if no_optimiser %}
+    <p class="note warn">Optimeringen (highspy) er ikke installert på denne maskinen. Forslagene lages med den enkle
+      trinnvise planleggeren, som ikke følger alle reglene – se over planen ekstra nøye, og si fra til den som drifter appen.</p>
+  {% endif %}
   {% if status == "published" %}
     <p class="note pe-published">Planen er <strong>publisert</strong>{% if is_today %} og vises på tavlen nå{% endif %} –
       endringer du gjør her vises der med en gang.</p>

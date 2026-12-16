@@ -17,9 +17,21 @@ from app import db, demo, domain, editor, hr_import, importer, planner  # noqa: 
 from test_competency import EXPORTED, START, TODAY, RealModeBase  # noqa: E402
 
 
+def raw_rows(conn, day, eid):
+    return conn.execute("SELECT function_id, start, end FROM assignments WHERE plan_date = ? AND employee_id = ? "
+                        "ORDER BY start", (day.isoformat(), eid)).fetchall()
+
+
 def adhoc_rows(conn, day, eid):
-    return conn.execute("SELECT function_id, start, end FROM assignments WHERE plan_date = ? AND employee_id = ?",
-                        (day.isoformat(), eid)).fetchall()
+    """The rows, joined where one ends as the next starts at the same place
+    (an extra's row is split at the rotation like everyone's – R37)."""
+    out = []
+    for fn, a, b in (tuple(r) for r in raw_rows(conn, day, eid)):
+        if out and out[-1][0] == fn and out[-1][2] == a:
+            out[-1] = (fn, out[-1][1], b)
+        else:
+            out.append((fn, a, b))
+    return out
 
 
 def set_standard(conn):
@@ -73,6 +85,7 @@ class DemoExtraTest(unittest.TestCase):
         self.assertEqual(roster["shift_code"], "MAN")
         self.assertEqual([tuple(r) for r in adhoc_rows(self.conn, self.day, eid)],
                          [(self.adhoc, "08:00", "15:30")])
+        self.assertGreater(len(raw_rows(self.conn, self.day, eid)), 1)    # one row per half
         self.assertIn(eid, {p["employee_id"] for p in editor.extra_people(self.conn)})
 
     def test_the_same_name_twice_is_the_same_person_and_names_are_required(self):

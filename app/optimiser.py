@@ -118,14 +118,23 @@ def solve(problem: DayProblem) -> dict | None:
             fixed[h.key] = problem.locked[h.key][0]
             continue
         options = problem.options(h)
+        # next to a locked half, staying on its post is always a way on (R37 sweep: a
+        # lock on a post the planner doesn't staff must not make the day unsolvable)
+        for other in problem.halves_of(h.person):
+            post = problem.locked.get(other.key, (None,))[0]
+            if post and post not in options and post in problem.people[h.person].eligible:
+                options = options + [post]
         for f in options:
             x[(h.key, f)] = m.binary()
             cost.append(_tie(problem, h.person, f) * x[(h.key, f)])
             if f == problem.adhoc:
                 cost.append(w["unplaced"] * x[(h.key, f)])     # «Fleksibel» (R36): Arbeidsbord first
-        unplaced[h.key] = m.binary()
-        cost.append(w["unplaced"] * unplaced[h.key])
-        m.require(m.total(x[(h.key, f)] for f in options) + unplaced[h.key] == 1)
+        if problem.adhoc in options:
+            m.require(m.total(x[(h.key, f)] for f in options) == 1)   # Fleksibel *is* the place for the rest
+        else:
+            unplaced[h.key] = m.binary()
+            cost.append(w["unplaced"] * unplaced[h.key])
+            m.require(m.total(x[(h.key, f)] for f in options) + unplaced[h.key] == 1)
 
     def placed(key, post):
         """1 if half `key` is on `post` (a constant for locked halves)."""
@@ -153,17 +162,21 @@ def solve(problem: DayProblem) -> dict | None:
             posts1 = [fixed[h1.key]] if h1.key in fixed else [f for (k, f) in x if k == h1.key]
             pool0 = m.total(placed(h0.key, f) for f in posts0 if f in b_side)
             pool1 = m.total(placed(h1.key, f) for f in posts1 if f in b_side)
+            # «no place» (then P5 decides) is a way on only from a post the other half
+            # can't have – a way out of a dead end, not a way round «stay» (P1, D107)
             for f in set(posts0) - b_side:
-                m.require(placed(h0.key, f) <= placed(h1.key, f) + pool1)
+                out = unplaced.get(h1.key, 0) if f not in posts1 else 0
+                m.require(placed(h0.key, f) <= placed(h1.key, f) + pool1 + out)
             for f in set(posts1) - b_side:
-                m.require(placed(h1.key, f) <= placed(h0.key, f) + pool0)
+                out = unplaced.get(h0.key, 0) if f not in posts0 else 0
+                m.require(placed(h1.key, f) <= placed(h0.key, f) + pool0 + out)
             uren1 = m.total(placed(h1.key, f) for f in posts1 if f in a_side)
             # staying in uren sone across the rotation – also for someone who can't
             # go to Arbeidsbord: the rotation is there to relieve heavy work, so they
             # are only put in uren for a whole shift when uren really needs them
             stay = m.var()
             m.require(stay >= uren1 - pool0)
-            if problem.choice.get("P1") == "roter" and b_side & person.eligible:
+            if problem.choice.get("P1") == "roter" and (b_side - {problem.adhoc}) & person.eligible:
                 m.require(stay <= 0)                           # rotate anyway (P1)
             cost.append(w["stay"] * stay)
             other0 = m.total(placed(h0.key, f) for f in posts0 if f not in a_side and f not in b_side)
@@ -203,6 +216,8 @@ def solve(problem: DayProblem) -> dict | None:
     # -- Arbeidsbord has as many places as stations (R36); the rest go to Fleksibel
     if problem.bord_capacity and problem.remainder:
         for t in problem.slots:
+            if t in problem.handover:                 # two crews at the handover, as for «too many»
+                continue
             have = cov(problem.remainder, t)
             over = m.var()
             m.require(have - over <= problem.bord_capacity)

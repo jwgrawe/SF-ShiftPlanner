@@ -86,12 +86,14 @@ def lead_zone(conn: sqlite3.Connection) -> str | None:
 def placements_of(conn: sqlite3.Connection, date: dt.date) -> dict[str, list]:
     """employee -> [(start, end, zone)] from the day's plan."""
     out: dict[str, list] = {}
+    from app import planner
+    night = {e for e, s in planner.day_shifts(conn, date).items() if s["category"] == "nattevakt"}
     for r in conn.execute("""SELECT a.employee_id, a.start, a.end, f.zone_id FROM assignments a
                              JOIN functions f ON f.function_id = a.function_id WHERE a.plan_date = ?""",
                           (date.isoformat(),)):
         a = dt.datetime.combine(date, domain.parse_time(r["start"]))
-        if a.time() < domain.OPERATIONAL_DAY_START:
-            a += dt.timedelta(days=1)
+        if a.time() < domain.OPERATIONAL_DAY_START and (r["employee_id"] in night or a.time() < dt.time(5)):
+            a += dt.timedelta(days=1)                # after midnight – not an early day shift (R37 sweep)
         b = dt.datetime.combine(date, domain.parse_time(r["end"]))
         if b <= a:
             b += dt.timedelta(days=1)

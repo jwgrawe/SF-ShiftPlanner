@@ -361,6 +361,21 @@ def _supersede(conn: sqlite3.Connection, cutoff: dt.date) -> None:
             retire(row)
 
 
+def _within(date: dt.date, start: str, end: str, shift: dict) -> bool:
+    """Is the span start–end inside the shift (times as HH:MM, nights over midnight)?"""
+    def span(a, b):
+        x = dt.datetime.combine(date, domain.parse_time(a))
+        if x.time() < domain.OPERATIONAL_DAY_START and shift["category"] == "nattevakt":
+            x += dt.timedelta(days=1)
+        y = dt.datetime.combine(date, domain.parse_time(b))
+        if y <= x:
+            y += dt.timedelta(days=1)
+        return x, y
+    a, b = span(start, end)
+    s, e = span(shift["start"], shift["end"])
+    return s <= a and b <= e
+
+
 class Rebuild:
     """One pass from stored files to roster, competencies and findings."""
 
@@ -917,22 +932,39 @@ class Rebuild:
         conn = self.conn
         names = {r["employee_id"]: r["display_name"] for r in conn.execute(
             "SELECT employee_id, display_name FROM employees")}
-        for row in conn.execute("SELECT DISTINCT plan_date FROM assignments WHERE plan_date >= ?",
-                                (self.today.isoformat(),)).fetchall():
+        for row in conn.execute("SELECT plan_date FROM assignments WHERE plan_date >= ? UNION "
+                                "SELECT plan_date FROM ansvar_assignments WHERE plan_date >= ?",
+                                (self.today.isoformat(), self.today.isoformat())).fetchall():
             date = dt.date.fromisoformat(row["plan_date"])
-            on_duty = set(planner.day_shifts(conn, date)) | set(planner.utpost_shifts(conn, date))
-            conn.execute(f"DELETE FROM oncall WHERE plan_date = ? AND employee_id NOT IN "
-                         f"({','.join('?' * len(on_duty)) or 'NULL'})", (row["plan_date"], *on_duty))
+            shifts = planner.day_shifts(conn, date)
+            on_duty = set(shifts) | set(planner.utpost_shifts(conn, date))
+            marks = ','.join('?' * len(on_duty)) or 'NULL'
+            conn.execute(f"DELETE FROM oncall WHERE plan_date = ? AND employee_id NOT IN ({marks})",
+                         (row["plan_date"], *on_duty))
             gone = sorted({r["employee_id"] for r in conn.execute(
                 "SELECT employee_id FROM assignments WHERE plan_date = ?", (row["plan_date"],))}
                 - on_duty)
-            if not gone:
+            # R37 sweep: an ansvarsvakt no longer on duty – or whose hold now reaches outside
+            # their shift – must not stay red on the board; the chain is drawn again
+            holds = conn.execute("SELECT employee_id, start, end FROM ansvar_assignments WHERE plan_date = ?",
+                                 (row["plan_date"],)).fetchall()
+            stale = [h for h in holds if h["employee_id"] not in shifts
+                     or not _within(date, h["start"], h["end"], shifts[h["employee_id"]])]
+            if not gone and not stale:
                 continue
             conn.executemany("DELETE FROM assignments WHERE plan_date = ? AND employee_id = ?",
                              [(row["plan_date"], eid) for eid in gone])
+            conn.executemany("DELETE FROM ansvar_assignments WHERE plan_date = ? AND employee_id = ? AND start = ?",
+                             [(row["plan_date"], h["employee_id"], h["start"]) for h in stale])
+            planner.plan_ansvar(conn, date, shifts)
             self.touched.add(row["plan_date"])
-            log(conn, f"Plan {date:%d.%m.%Y}: {', '.join(names.get(e, e) for e in gone)} tatt ut – "
-                      "ikke lenger på vakt ifølge nyeste turnus/ukeplan.", "plan")
+            if gone:
+                log(conn, f"Plan {date:%d.%m.%Y}: {', '.join(names.get(e, e) for e in gone)} tatt ut – "
+                          "ikke lenger på vakt ifølge nyeste turnus/ukeplan.", "plan")
+            if stale:
+                log(conn, f"Plan {date:%d.%m.%Y}: ansvarsvakten er satt på nytt – "
+                          f"{', '.join(sorted({names.get(h['employee_id'], h['employee_id']) for h in stale}))} "
+                          "er ikke lenger på vakt hele den tiden.", "plan")
 
     # -- coverage and file-level findings --------------------------------
     def coverage(self, plans, weeks) -> None:

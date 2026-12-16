@@ -219,7 +219,7 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
 
     # Placed but not (or no longer) on duty, or outside their shift's hours —
     # e.g. a newer ukeplan changed the shift after the plan was made (D93).
-    shifts = planner.day_shifts(conn, plan_date)
+    shifts = {**planner.utpost_shifts(conn, plan_date), **planner.day_shifts(conn, plan_date)}  # utpost: on duty (R37)
     off_duty, moved = set(), set()
     for row in conn.execute(
         """SELECT a.employee_id, a.start, a.end, e.display_name FROM assignments a
@@ -261,7 +261,7 @@ def day_checks(conn: sqlite3.Connection, plan_date: dt.date) -> list[dict]:
         idle = []
         names_by_id = {r["employee_id"]: r["display_name"] for r in conn.execute(
             "SELECT employee_id, display_name FROM employees")}
-        for e, shift in shifts.items():
+        for e, shift in planner.day_shifts(conn, plan_date).items():   # (utpost choice is optional – R37)
             if shift["category"] not in planned:
                 continue                       # «fordeles etter behov» – not placed on purpose
             s_start = dt.datetime.combine(plan_date, domain.parse_time(shift["start"]))

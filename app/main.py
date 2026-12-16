@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
-from app import ansvar, applog, auth, checks, editor, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, workload, service, shift_codes, winauth
+from app import ansvar, applog, auth, checks, editor, optimiser, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, workload, service, shift_codes, winauth
 from app.hr_export import Rejected
 
 TZ = domain.TZ
@@ -408,7 +408,8 @@ def _grid_model(conn, plan_date: dt.date) -> dict:
         "away_people": sorted(({"employee_id": e, "name": names.get(e, e), "start": s["start"], "end": s["end"]}
                                for e, s in shifts.items()), key=lambda p: p["name"].lower()),
         "away": absences_mod.day_absences(conn, plan_date),
-        "extra_people": editor.extra_people(conn),
+        "extra_people": editor.extra_people(conn, plan_date),
+        "no_optimiser": planner.ENGINE == "optimal" and not optimiser.available(),
         "utposts": [{"id": f["function_id"], "name": f["name"]} for f in planner.utposts(conn)],
         "summary": _plan_summary(conn, plan_date),
         # ansvarsvakt chosen by hand in the editor (R33: the reset is only offered then)

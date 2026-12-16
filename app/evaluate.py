@@ -134,7 +134,8 @@ def evaluate(problem: DayProblem, placement: dict) -> Evaluation:
                 ev.stays.append(person.id)
                 ev.soft["stay"] += w["stay"]
             elif a != b and not (a in problem.side_a and b in problem.side_b) \
-                    and not (a in problem.side_b and b in problem.side_a):
+                    and not (a in problem.side_b and b in problem.side_a) \
+                    and not (a in problem.side_b and b in problem.side_b):   # Arbeidsbord ↔ Fleksibel: as the model
                 ev.soft["pool"] += w["pool"]
 
     # -- numbers
@@ -161,6 +162,8 @@ def evaluate(problem: DayProblem, placement: dict) -> Evaluation:
     # Arbeidsbord has as many places as stations (R36); the rest belong in Fleksibel
     if problem.bord_capacity and problem.remainder:
         for t in problem.slots:
+            if t in problem.handover:                  # two crews at the handover, as for «too many»
+                continue
             over = cov[problem.remainder][t] - problem.bord_capacity
             if over > 1e-6:
                 ev.bord_over[t] = over
@@ -198,9 +201,11 @@ def placement_from_rows(problem: DayProblem, rows) -> dict:
         if r["function_id"] in problem.utposts:
             continue                          # time on an utpost is time away (R37)
         a = dt.datetime.combine(problem.date, domain.parse_time(r["start"]))
-        if a.time() < domain.OPERATIONAL_DAY_START:
-            a += dt.timedelta(days=1)
-        half = next((h for h in problem.halves if h.person == r["employee_id"] and h.start <= a < h.end), None)
+        # before 07:00: after midnight for a night, the same morning for an early day shift
+        # (an extra from 06:00) – whichever is in the person's shift (R37 sweep)
+        times = [a + dt.timedelta(days=1), a] if a.time() < domain.OPERATIONAL_DAY_START else [a]
+        half = next((h for t in times for h in problem.halves
+                     if h.person == r["employee_id"] and h.start <= t < h.end), None)
         if half is not None:
             out.setdefault(half.key, r["function_id"])
     return out

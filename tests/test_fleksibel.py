@@ -53,7 +53,9 @@ class FleksibelTest(unittest.TestCase):
         self.assertGreater(day.bord_capacity, 0)
         placement = evaluate.placement_from_rows(day, service.day_assignments(self.conn, self.day))
         cov = evaluate.coverage(day, placement)
-        self.assertLessEqual(max(cov[day.remainder].values()), day.bord_capacity + 1e-6)
+        # (the handover hour – two crews at once – isn't counted, as for «too many»: R37 sweep)
+        self.assertLessEqual(max(v for t, v in cov[day.remainder].items() if t not in day.handover),
+                             day.bord_capacity + 1e-6)
         self.assertTrue(any(p == day.adhoc for p in placement.values()), "the overflow is in Fleksibel")
         self.assertEqual(evaluate.evaluate(day, placement).bord_over, {})
 

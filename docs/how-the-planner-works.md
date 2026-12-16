@@ -45,7 +45,7 @@ shift without rotating** – Sterrad + poliklinikker/løspakk if possible
 | Heavy hours × the person's exposure share | 10 | heavy work to the least exposed, between otherwise equal plans |
 | Moving someone the earlier plan had placed (re-planning) | 3 / half | stability |
 | A half with nowhere useful to go, or in «Fleksibel» | 20 | → «Fleksibel» (P5) – never someone who is needed |
-| More on Arbeidsbord than it has stations | 100 / person-hour | Arbeidsbord takes at most the number of stations (the sum of the active worktables); the rest stand in «Fleksibel» at the top of the plan, where a manager drags them (R36/D156) |
+| More on Arbeidsbord than it has stations | 100 / person-hour | Arbeidsbord takes at most the number of stations (the sum of the active worktables); the rest stand in «Fleksibel» at the top of the plan, where a manager drags them (R36/D156). Not counted in the handover hour, when two crews overlap – as for «too many» (R37/D157) |
 
 Locked placements are kept as they are. The date seeds a tiny tie-break, so
 equal choices vary from day to day but the same day always comes out the

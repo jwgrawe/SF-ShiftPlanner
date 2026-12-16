@@ -156,9 +156,7 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
     utposts = frozenset(r["function_id"] for r in planner.utposts(conn))
     for r in conn.execute(f"SELECT employee_id, start, end FROM assignments WHERE plan_date = ? AND function_id IN "
                           f"({','.join('?' * len(utposts)) or 'NULL'})", (date_str, *utposts)):
-        a = _dt(date, r["start"])
-        if a.time() < domain.OPERATIONAL_DAY_START:
-            a += dt.timedelta(days=1)
+        a = _dt(date, r["start"])                 # read as the absences above: day groups only
         holes.setdefault(r["employee_id"], []).append((a, _dt(date, r["end"], after=a)))
 
     people, halves = {}, []
@@ -176,14 +174,18 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
             if pieces:
                 halves.append(Half(e, i, seg.start, seg.end, tuple(pieces)))
 
-    # the handover: an hour two main shift groups share (dagvakt until 15, aftenvakt from 14)
+    # the handover: the hour two main shift groups share (dagvakt until 15, aftenvakt
+    # from 14) – by each group's usual hours, so one odd shift (an A1 from 13:30, an
+    # extra 07–19) doesn't widen it and hide «too many» (R37 sweep)
+    from collections import Counter
+    usual: dict = {}
+    for cat in {p.category for p in people.values()} - set(service.FILL_LAST):
+        spans = Counter((p.start, p.end) for p in people.values() if p.category == cat)
+        usual[cat] = spans.most_common(1)[0][0]
     on_duty: dict = {}
-    for h in halves:
-        cat = people[h.person].category
-        if cat in service.FILL_LAST:
-            continue
-        t = h.start.replace(minute=0)
-        while t < h.end:
+    for cat, (a, b) in usual.items():
+        t = a.replace(minute=0)
+        while t < b:
             on_duty.setdefault(t, set()).add(cat)
             t += HOUR
     handover = frozenset(t for t, cats in on_duty.items() if len(cats) > 1)

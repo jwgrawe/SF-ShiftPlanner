@@ -40,10 +40,15 @@ def _snapshot(conn: sqlite3.Connection, date: dt.date) -> str:
     })
 
 
-def _remember(conn: sqlite3.Connection, date: dt.date, label: str) -> None:
+def _remember(conn: sqlite3.Connection, date: dt.date, label: str, extra: str | None = None) -> None:
+    """Keep the day as it is, for «Angre». `extra`: someone added as an extra by
+    this edit – undoing it takes their shift off the roster again."""
     d = date.isoformat()
+    before = _snapshot(conn, date)
+    if extra:
+        before = json.dumps(dict(json.loads(before), extra=extra))
     conn.execute("INSERT INTO plan_edits (plan_date, at, label, before) VALUES (?, ?, ?, ?)",
-                 (d, domain.local_now().isoformat(timespec="seconds"), label, _snapshot(conn, date)))
+                 (d, domain.local_now().isoformat(timespec="seconds"), label, before))
     conn.execute("""DELETE FROM plan_edits WHERE plan_date = ? AND edit_id NOT IN (
                         SELECT edit_id FROM plan_edits WHERE plan_date = ? ORDER BY edit_id DESC LIMIT ?)""",
                  (d, d, KEEP_UNDO))
@@ -61,6 +66,18 @@ def undo(conn: sqlite3.Connection, date: dt.date) -> str:
     if row is None:
         raise EditError("Det er ingenting å angre.")
     before = json.loads(row["before"])
+    if before.get("extra"):                          # an extra added here: off the roster again
+        from app import db, hr_import, roster_changes
+        if db.is_demo():
+            with conn:
+                conn.execute("DELETE FROM roster WHERE date = ? AND employee_id = ? AND shift_code = 'MAN'",
+                             (d, before["extra"]))
+        else:
+            try:
+                roster_changes.remove(conn, before["extra"], d)     # logged like any removed change
+            except roster_changes.Invalid:
+                pass                                                 # already removed by hand
+            hr_import.rebuild(conn)
     with conn:
         conn.execute("DELETE FROM assignments WHERE plan_date = ?", (d,))
         conn.executemany(
@@ -110,15 +127,17 @@ def _segments(conn: sqlite3.Connection, date: dt.date, employee_id: str,
         a, b = service._to_datetimes(date, row)
         if b <= lo or a >= hi:
             continue
+        current = row["assignment_id"]                  # the piece still to cut: [a, b)
         for cut in (lo, hi):
-            if a < cut < b:
+            if a < cut < b:                             # (a row across both edges is cut twice – R37 sweep)
                 conn.execute("UPDATE assignments SET end = ? WHERE assignment_id = ?",
-                             (cut.strftime("%H:%M"), row["assignment_id"]))
-                conn.execute(
+                             (cut.strftime("%H:%M"), current))
+                current = conn.execute(
                     "INSERT INTO assignments (plan_date, employee_id, function_id, worktable_id, start, end, locked, source, note) "
                     "SELECT plan_date, employee_id, function_id, worktable_id, ?, ?, locked, source, note "
                     "FROM assignments WHERE assignment_id = ?",
-                    (cut.strftime("%H:%M"), b.strftime("%H:%M"), row["assignment_id"]))
+                    (cut.strftime("%H:%M"), b.strftime("%H:%M"), current)).lastrowid
+                a = cut
         for r in conn.execute("SELECT * FROM assignments WHERE plan_date = ? AND employee_id = ? ORDER BY start",
                               (d, employee_id)):
             a2, b2 = service._to_datetimes(date, r)
@@ -188,6 +207,7 @@ def move(conn: sqlite3.Connection, date: dt.date, employee_id: str, column_key: 
         if not moved:
             raise EditError(f"{name} er ikke på jobb i {column['group'].lower()} {column['half'].lower()} rullering.")
         _merge(conn, date, employee_id)
+        planner.plan_ansvar(conn, date)              # R37 sweep: the ansvarsvakt follows the new placements
         _touched(conn, date)
     span = mine.get(column["key"])
     half = "" if whole or not span or len(mine) < 2 else f" ({plangrid.short(span[0])}–{plangrid.short(span[1])})"
@@ -217,6 +237,7 @@ def swap(conn: sqlite3.Connection, date: dt.date, first: str, second: str) -> st
             raise EditError(f"{a_name} og {b_name} er ikke på jobb samtidig.")
         _merge(conn, date, first)
         _merge(conn, date, second)
+        planner.plan_ansvar(conn, date)              # R37 sweep: the ansvarsvakt follows the new placements
         _touched(conn, date)
     return f"{a_name} og {b_name} har byttet plass."
 
@@ -502,14 +523,15 @@ def editor_extras(conn: sqlite3.Connection, date: dt.date, grid: dict) -> dict:
 
 
 # ------------------------------------------------------------------ an extra on duty (R36)
-def extra_people(conn: sqlite3.Connection) -> list[dict]:
+def extra_people(conn: sqlite3.Connection, date: dt.date | None = None) -> list[dict]:
     """Who can be added as an extra: everyone known from the imports, and
-    people added here earlier."""
+    people added here earlier – not those already on duty that day."""
+    busy = set(planner.day_shifts(conn, date)) | set(planner.utpost_shifts(conn, date)) if date else set()
     return [dict(r) for r in conn.execute(
         """SELECT employee_id, display_name, full_name FROM employees
            WHERE (origin = 'import' OR source_label = 'manuell')
              AND NOT (person_id IS NOT NULL AND person_id <> '' AND CAST(person_id AS INTEGER) = 0)
-           ORDER BY full_name""")]
+           ORDER BY full_name""") if r["employee_id"] not in busy]
 
 
 def _new_person(conn: sqlite3.Connection, first: str, last: str, temp: bool) -> tuple[str, str]:
@@ -552,6 +574,7 @@ def add_extra(conn: sqlite3.Connection, date: dt.date, employee_id: str = "", fi
     if a == b:
         raise EditError("Fra og til kan ikke være like.")
     first, last = first.strip(), last.strip()
+    on_duty = {**planner.utpost_shifts(conn, date), **planner.day_shifts(conn, date)}
     with conn:
         if employee_id:
             row = conn.execute("SELECT display_name FROM employees WHERE employee_id = ?", (employee_id,)).fetchone()
@@ -562,8 +585,15 @@ def add_extra(conn: sqlite3.Connection, date: dt.date, employee_id: str = "", fi
             if not first or not last:
                 raise EditError("Skriv både fornavn og etternavn – da kjennes personen igjen i neste turnus eller ukeplan.")
             eid, who = _new_person(conn, first, last, temp)
-            applog.log(conn, "vaktliste", f"Ny person lagt til fra planen: {first} {last}"
-                                          f"{' (vikar, standardkompetanse)' if temp else ''}.")
+            if eid not in on_duty:
+                applog.log(conn, "vaktliste", f"Ny person lagt til fra planen: {first} {last}"
+                                              f"{' (vikar, standardkompetanse)' if temp else ''}.")
+        if eid in on_duty:                             # R37 sweep: never overwrite someone's shift from here
+            s = on_duty[eid]
+            raise EditError(f"{_name(conn, eid)} er allerede på jobb {plangrid.short(s['start'])}–"
+                            f"{plangrid.short(s['end'])}. Endre vakten under Endringer i vaktlisten.")
+    with conn:                                         # undo takes the shift away again (R37 sweep)
+        _remember(conn, date, f"{_name(conn, eid)} lagt til som ekstra", extra=eid)
     if db.is_demo():                                   # the demo roster is generated: write the day directly
         with conn:
             conn.execute("INSERT OR REPLACE INTO roster (date, employee_id, shift_code, start_override, end_override, "
@@ -578,17 +608,21 @@ def add_extra(conn: sqlite3.Connection, date: dt.date, employee_id: str = "", fi
         hr_import.rebuild(conn)
     name = _name(conn, eid)
     with conn:
-        _remember(conn, date, f"{name} lagt til som ekstra")
         adhoc = planner.plan_structure(conn)["adhoc"]
-        planned = adhoc and conn.execute("SELECT 1 FROM assignments WHERE plan_date = ? LIMIT 1",
-                                         (date.isoformat(),)).fetchone()
+        spans = plangrid.spans_of(conn, date, eid)    # one row per half, as the planner writes them
+        planned = adhoc and spans and conn.execute("SELECT 1 FROM assignments WHERE plan_date = ? LIMIT 1",
+                                                   (date.isoformat(),)).fetchone()
         if planned:
             conn.execute("DELETE FROM assignments WHERE plan_date = ? AND employee_id = ?", (date.isoformat(), eid))
-            conn.execute("INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source) "
-                         "VALUES (?, ?, ?, ?, ?, 0, 'manuell')", (date.isoformat(), eid, adhoc, a, b))
+            conn.executemany("INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source) "
+                             "VALUES (?, ?, ?, ?, ?, 0, 'manuell')",
+                             [(date.isoformat(), eid, adhoc, x.strftime("%H:%M"), y.strftime("%H:%M"))
+                              for x, y in sorted(spans.values())])
+            planner.plan_ansvar(conn, date)          # an extra may close a gap in the ansvarsvakt
         _touched(conn, date)
     where = ("står i Fleksibel – dra personen dit den trengs" if planned
-             else "kommer med når planen for dagen lages")
+             else "kommer med når planen for dagen lages" if spans
+             else "står på vaktlisten (vaktgruppen planlegges ikke i rutenettet)")
     return (f"{who}. {name} er på jobb {plangrid.short(a)}–{plangrid.short(b)} og {where}. "
             "Vakten fjernes under Endringer i vaktlisten.")
 

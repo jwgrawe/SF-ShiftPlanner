@@ -52,9 +52,7 @@ def person_spans(date: dt.date, shift: dict, rotations: dict) -> dict[str, tuple
     category = shift["category"]
     if category not in GRID_GROUPS:
         return {}
-    a = _dt(date, shift["start"])
-    if a.time() < domain.OPERATIONAL_DAY_START:
-        a += dt.timedelta(days=1)
+    a = _dt(date, shift["start"])                  # a day group: an early start (06:00) is the same morning
     b = _dt(date, shift["end"], after=a)
     rot = rotations.get(category)
     cut = dt.datetime.combine(date, rot) if rot else None

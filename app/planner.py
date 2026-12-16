@@ -213,7 +213,7 @@ def swap_maps(conn: sqlite3.Connection) -> tuple[dict, dict, set]:
 def plan_out_of_date(conn: sqlite3.Connection, date: dt.date) -> bool:
     """Does the day's plan no longer match the roster? (someone placed who
     isn't on duty or outside their hours, or someone on duty not placed)"""
-    shifts = day_shifts(conn, date)
+    shifts = {**utpost_shifts(conn, date), **day_shifts(conn, date)}    # (utpost rows are on duty too – R37)
     planned = service.planned_categories(conn, date)
     placed: set[str] = set()
     for row in conn.execute("SELECT employee_id, start, end FROM assignments WHERE plan_date = ?",
@@ -230,7 +230,7 @@ def plan_out_of_date(conn: sqlite3.Connection, date: dt.date) -> bool:
         if a < s_start or b > s_end:
             return True
         placed.add(row["employee_id"])
-    expected = {e for e, shift in shifts.items() if shift["category"] in planned}
+    expected = {e for e, shift in day_shifts(conn, date).items() if shift["category"] in planned}
     return bool(expected - placed)
 
 
@@ -277,6 +277,9 @@ def suggest_day(conn: sqlite3.Connection, date: dt.date, source: str = "forslag"
             reason = f"{type(error).__name__}: {error}"
         applog.write(conn, "plan", f"Optimeringen virket ikke for {date:%d.%m.%Y} ({reason}) – "
                                    "brukte den trinnvise planleggeren.")
+    elif ENGINE == "optimal":                        # never silently (R37 sweep): the editor shows a banner too
+        applog.write(conn, "plan", f"Optimeringen (highspy) er ikke installert – {date:%d.%m.%Y} ble planlagt "
+                                   "med den trinnvise planleggeren, som ikke følger alle reglene.")
     return suggest_day_greedy(conn, date, source)
 
 

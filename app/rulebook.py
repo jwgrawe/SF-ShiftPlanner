@@ -233,7 +233,8 @@ def _stations(c: dict) -> str:
     if not c["stations"]:
         return f"{rest} har ingen arbeidsstasjoner registrert, så det er ingen grense for hvor mange som står der."
     n = c["stations"]
-    return (f"{rest} har {n} arbeidsstasjon{'er' if n != 1 else ''}, og får aldri flere enn det. De som er til "
+    return (f"{rest} har {n} arbeidsstasjon{'er' if n != 1 else ''}, og får aldri flere enn det – unntatt i "
+            "timen ved vaktskiftet, når to vaktlag er på jobb samtidig (som for «for mange»). De som er til "
             "overs, settes i «Fleksibel» øverst i planen, der leder drar dem dit de trengs. Fleksibel er også en "
             "del av reserven ved rulleringen.")
 
