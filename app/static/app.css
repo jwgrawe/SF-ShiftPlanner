@@ -1225,3 +1225,7 @@ button.pe-chip-btn:hover { box-shadow: 0 0 0 2px var(--accent-soft); }
 .pe-details { display: block; max-width: 60rem; }
 .pe-detail { border-top: 2px solid var(--accent); }
 button.pe-chip-btn.open { box-shadow: 0 0 0 2px var(--accent); }
+
+/* R36: a mellomvakt in the grid – the middle two columns, marked «M» */
+.pg-m { display: inline-block; margin-left: 0.25em; padding: 0 0.3em; border-radius: 3px; font-size: 0.72em; font-weight: 800;
+  line-height: 1.3; vertical-align: 0.1em; background: #35525f; color: #fff; }

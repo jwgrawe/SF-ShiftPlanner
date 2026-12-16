@@ -69,33 +69,33 @@
     <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
     <thead>
       <tr class="pg-groups"><th></th>
-        {% for c in g.columns %}{% if loop.first or c.category != g.columns[loop.index0 - 1].category %}
-          <th colspan="{{ g.columns|selectattr('category', 'equalto', c.category)|list|length }}" class="pg-group">{{ c.group }}</th>
+        {% for c in g.columns %}{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}
+          <th colspan="{{ g.columns|selectattr('group', 'equalto', c.group)|list|length }}" class="pg-group">{{ c.group }}</th>
         {% endif %}{% endfor %}</tr>
       <tr class="pg-halves"><th></th>
-        {% for c in g.columns %}<th class="{% if loop.first or c.category != g.columns[loop.index0 - 1].category %}pg-groupstart {% endif %}{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.span }}</th>{% endfor %}</tr>
+        {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
     </thead>
     {% for zone in g.zones %}
     <tbody class="pg-zone {{ zone.zone_id }}">
       <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}</th>
         {% for c in g.columns %}{% set zc = x.zone_counts.get(zone.zone_id ~ '|' ~ c.key) %}
-          <th class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
+          <th class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
         {% endfor %}</tr>
       {% for row in zone.rows %}
-      {% if row.section %}<tr class="pg-subhead"><th class="pg-label">{{ row.section }}</th>{% for c in g.columns %}<td class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}"></td>{% endfor %}</tr>{% endif %}
+      {% if row.section %}<tr class="pg-subhead"><th class="pg-label">{{ row.section }}</th>{% for c in g.columns %}<td class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}"></td>{% endfor %}</tr>{% endif %}
       <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% if row.section_end %} pg-bord-end{% endif %}{% endif %}">
         <th class="pg-label">{{ row.label }}</th>
         {% for c in g.columns %}
           {% set people = row.cells[c.key] %}{% set count = x.counts.get(row.row_id ~ '|' ~ c.key) %}
-          <td class="pe-cell{% if c.half == '' or c.key.endswith(':1') %} pg-groupend{% endif %}"
-              data-row="{{ row.row_id }}" data-fn="{{ row.function_id }}" data-col="{{ c.key }}" data-cat="{{ c.category }}"
+          <td class="pe-cell{% if c.key.endswith(':1') %} pg-groupend{% endif %}"
+              data-row="{{ row.row_id }}" data-fn="{{ row.function_id }}" data-col="{{ c.key }}" data-cats=" {{ c.categories|join(' ') }} "
               data-label="{{ row.label }}">
             {% if count %}<span class="pe-badge {{ count.state }}" title="{{ count.tip }}">{{ count.badge }}</span>{% endif %}
             {% for p in people %}{% set info = x.people.get(p.employee_id, {}) %}
               <div class="pg-p pe-chip{% if p.ansvar %} pg-ansvar{% endif %}" draggable="true"
-                   data-emp="{{ p.employee_id }}" data-col="{{ c.key }}" data-cat="{{ c.category }}"
+                   data-emp="{{ p.employee_id }}" data-col="{{ c.key }}" data-cat="{{ p.category }}"
                    data-name="{{ p.name }}" data-hours="{{ p.hours }}" data-locked="{{ 1 if info.locked else 0 }}"
-                   data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b> <small>{{ p.hours }}</small>{% if info.locked %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
+                   data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt – rullerer omtrent midt i vakten">M</span>{% endif %} <small>{{ p.hours }}</small>{% if info.locked %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
             {% endfor %}
             {% if not people and row.behov[c.key] %}<div class="pg-behov">etter behov</div>{% endif %}
           </td>

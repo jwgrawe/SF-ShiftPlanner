@@ -20,7 +20,7 @@ SHEET_KEYS = {"date", "weekday", "weekend", "published", "has_plan", "columns", 
               "ansvar", "day_info"}
 # What the template may show of each person in a cell; the rest (ids, locks)
 # is for the plan editor and must not reach the paper.
-SHOWN_PERSON = {"name", "hours", "ansvar"}
+SHOWN_PERSON = {"name", "hours", "ansvar", "mellom"}       # «M»: a shift fact, like the hours
 TEMPLATE_NAMES = SHEET_KEYS | {"sheets", "sheet", "g", "c", "zone", "row", "people", "p", "a", "grid", "side",
                                "section", "section_end",
                                "printed_at", "autoprint", "back", "paper", "paper_links", "loop", "strftime",
@@ -64,32 +64,33 @@ class PrintSheetTest(unittest.TestCase):
     def sheet(self, day=None):
         return printout.day_sheet(self.conn, day or self.day)
 
-    def test_the_columns_are_the_shift_groups_split_at_their_rotation(self):
+    def test_four_columns_and_the_mellomvakt_in_the_middle(self):
+        """R36: Dagvakt FØR/ETTER, Aftenvakt FØR/ETTER – no clock times; a mellomvakt's
+        halves sit in the middle two columns, marked «M»."""
         sheet = self.sheet()
         self.assertEqual(set(sheet), SHEET_KEYS)
-        groups = [c["group"] for c in sheet["columns"]]
-        self.assertEqual(list(dict.fromkeys(groups)), ["Dagvakt", "Mellomvakt", "Aftenvakt"])  # mellomvakt between
-        rotations = service.rotation_times(self.conn)
-        for category in plangrid.GRID_GROUPS:
-            halves = [c for c in sheet["columns"] if c["category"] == category]
-            self.assertEqual(len(halves), 2, category)
-            self.assertEqual(halves[0]["end"].time(), rotations[category])
-            self.assertEqual(halves[1]["start"].time(), rotations[category])
+        self.assertEqual([(c["group"], c["half"]) for c in sheet["columns"]],
+                         [("Dagvakt", "FØR"), ("Dagvakt", "ETTER"), ("Aftenvakt", "FØR"), ("Aftenvakt", "ETTER")])
+        mellom = [(key, p) for _, _, key, p in people_in(sheet) if p["mellom"]]
+        self.assertTrue(mellom, "the demo has a mellomvakt")
+        self.assertTrue({key for key, _ in mellom} <= {"dag:1", "aften:0"})
 
     def test_every_segment_is_in_its_cell_and_nobody_is_in_two_places_at_once(self):
         sheet = self.sheet()
         rows = service.day_assignments(self.conn, self.day)
+        shifts = planner.day_shifts(self.conn, self.day)
+        rotations = service.rotation_times(self.conn)
         placed = Counter()
         for zone, row, key, p in people_in(sheet):
             placed[(key, p["employee_id"])] += 1
         self.assertTrue(placed)
         double = [k for k, n in placed.items() if n > 1]
         self.assertEqual(double, [], "someone is on two rows in the same column (R26/Q17)")
-        for r in rows:                                      # each segment lands where it starts
+        for r in rows:                                      # each segment lands in its half of the person's shift
             a, _ = service._to_datetimes(self.day, r)
-            column = next(c for c in sheet["columns"] if c["category"] == r["shift_category"]
-                          and c["start"] <= a < c["end"])
-            self.assertIn((column["key"], r["employee_id"]), placed)
+            spans = plangrid.person_spans(self.day, shifts[r["employee_id"]], rotations)
+            key = next(k for k, (x, y) in spans.items() if x <= a < y)
+            self.assertIn((key, r["employee_id"]), placed)
 
     def test_hours_after_every_name(self):
         shifts = planner.day_shifts(self.conn, self.day)

@@ -6,23 +6,23 @@
   <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
   <thead>
     <tr class="pg-groups"><th></th>
-      {% for c in g.columns %}{% if loop.first or c.category != g.columns[loop.index0 - 1].category %}
-        <th colspan="{{ g.columns|selectattr('category', 'equalto', c.category)|list|length }}" class="pg-group">{{ c.group }}</th>
+      {% for c in g.columns %}{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}
+        <th colspan="{{ g.columns|selectattr('group', 'equalto', c.group)|list|length }}" class="pg-group">{{ c.group }}</th>
       {% endif %}{% endfor %}</tr>
     <tr class="pg-halves"><th></th>
-      {% for c in g.columns %}<th class="{% if loop.first or c.category != g.columns[loop.index0 - 1].category %}pg-groupstart {% endif %}{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.span }}</th>{% endfor %}</tr>
+      {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
   </thead>
   {% for zone in g.zones %}
   <tbody class="pg-zone {{ zone.zone_id }}">
     <tr class="pg-zonehead"><th colspan="{{ g.columns|length + 1 }}">{{ zone.name }}</th></tr>
     {% for row in zone.rows %}
-    {% if row.section %}<tr class="pg-subhead"><th class="pg-label">{{ row.section }}</th>{% for c in g.columns %}<td class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}"></td>{% endfor %}</tr>{% endif %}
+    {% if row.section %}<tr class="pg-subhead"><th class="pg-label">{{ row.section }}</th>{% for c in g.columns %}<td class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}"></td>{% endfor %}</tr>{% endif %}
     <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% if row.section_end %} pg-bord-end{% endif %}{% endif %}">
       <th class="pg-label">{{ row.label }}</th>
       {% for c in g.columns %}
         {% set people = row.cells[c.key] %}
-        <td class="{% if c.half == '' or c.key.endswith(':1') %}pg-groupend{% endif %}">
-          {% for p in people %}<div class="pg-p{% if p.ansvar %} pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}</small></div>{% endfor %}
+        <td class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}">
+          {% for p in people %}<div class="pg-p{% if p.ansvar %} pg-ansvar{% endif %}"><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt">M</span>{% endif %} <small>{{ p.hours }}</small></div>{% endfor %}
           {% if not people and row.behov[c.key] %}<div class="pg-behov">etter behov</div>{% endif %}
         </td>
       {% endfor %}

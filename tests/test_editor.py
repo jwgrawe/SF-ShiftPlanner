@@ -62,7 +62,7 @@ class EditorTest(unittest.TestCase):
                 sorted(tuple(r) for r in self.conn.execute(
                     "SELECT employee_id, start, end, locked FROM ansvar_assignments WHERE plan_date = ?", (d,))))
 
-    def someone(self, row_id="ren_sterrad", column="tidligvakt:0"):
+    def someone(self, row_id="ren_sterrad", column="dag:0"):
         return self.row(row_id)["cells"][column][0]["employee_id"]
 
     def test_the_ansvarsvakt_reset_is_offered_only_after_a_choice_by_hand(self):
@@ -78,29 +78,29 @@ class EditorTest(unittest.TestCase):
     def test_moving_half_a_shift_leaves_the_other_half_and_locks_the_change(self):
         e = self.someone()
         after = self.segments(e)[-1]
-        message = editor.move(self.conn, self.day, e, "tidligvakt:0", "ren_kontrollsone")
+        message = editor.move(self.conn, self.day, e, "dag:0", "ren_kontrollsone")
         self.assertIn("Kontrollsone", message)
         segs = self.segments(e)
         self.assertEqual(segs[0][:4], ("ren_kontrollsone", None, "07:00", "11:00"))
         self.assertEqual(segs[0][4:], (1, "manuell"))
         self.assertEqual(segs[-1], after)                                   # after 11: untouched
-        self.assertIn(e, {p["employee_id"] for p in self.row("ren_kontrollsone")["cells"]["tidligvakt:0"]})
+        self.assertIn(e, {p["employee_id"] for p in self.row("ren_kontrollsone")["cells"]["dag:0"]})
         self.assertEqual(self.conn.execute("SELECT manually_edited FROM plan_days WHERE plan_date = ?",
                                            (self.day.isoformat(),)).fetchone()[0], 1)
 
     def test_moving_the_whole_shift_onto_a_worktable(self):
         e = self.someone()
-        editor.move(self.conn, self.day, e, "tidligvakt:0", "bord:hlop_nop", whole=True)
+        editor.move(self.conn, self.day, e, "dag:0", "bord:hlop_nop", whole=True)
         segs = self.segments(e)
         self.assertTrue(all(s[0] == "ren_arbeidsbord" and s[1] == "hlop_nop" for s in segs))
         grid = self.grid()
-        self.assertIn(e, {p["employee_id"] for p in self.row("bord:hlop_nop", grid)["cells"]["tidligvakt:1"]})
+        self.assertIn(e, {p["employee_id"] for p in self.row("bord:hlop_nop", grid)["cells"]["dag:1"]})
 
     def test_what_cant_be_done_is_refused_and_changes_nothing(self):
         e = self.someone()
         before = self.everything()
-        for args in (("senvakt:0", "ren_kontrollsone"), ("tullevakt:0", "ren_kontrollsone"),
-                     ("tidligvakt:0", "finnes_ikke"), ("tidligvakt:0", "bord:finnes_ikke")):
+        for args in (("aften:0", "ren_kontrollsone"), ("tullevakt:0", "ren_kontrollsone"),
+                     ("dag:0", "finnes_ikke"), ("dag:0", "bord:finnes_ikke")):
             with self.assertRaises(editor.EditError):
                 editor.move(self.conn, self.day, e, *args)
         with self.assertRaises(editor.EditError):
@@ -165,7 +165,7 @@ class EditorTest(unittest.TestCase):
 
     def test_a_new_proposal_keeps_what_was_changed_by_hand(self):
         e = self.someone()
-        editor.move(self.conn, self.day, e, "tidligvakt:0", "ren_kontrollsone")
+        editor.move(self.conn, self.day, e, "dag:0", "ren_kontrollsone")
         editor.repropose(self.conn, self.day)
         self.assertEqual(self.segments(e)[0][0], "ren_kontrollsone")
         editor.set_lock(self.conn, self.day, e, False)
@@ -175,7 +175,7 @@ class EditorTest(unittest.TestCase):
     def test_undo_puts_everything_back_step_by_step(self):
         original = self.everything()
         e = self.someone()
-        editor.move(self.conn, self.day, e, "tidligvakt:0", "ren_kontrollsone")
+        editor.move(self.conn, self.day, e, "dag:0", "ren_kontrollsone")
         after_move = self.everything()
         editor.set_ansvar(self.conn, self.day, e)
         editor.swap(self.conn, self.day, e, editor.swap_partners(self.conn, self.day, e)[0]["employee_id"])
@@ -198,21 +198,21 @@ class EditorTest(unittest.TestCase):
     # -- what the editor shows
     def test_counts_flag_too_few_and_too_many(self):
         before = editor.editor_extras(self.conn, self.day, self.grid())["counts"]
-        self.assertNotIn("ren_kontrollsone|tidligvakt:0", before)           # the proposal fits there
-        self.assertNotIn("ren_sterrad|tidligvakt:0", before)
+        self.assertNotIn("ren_kontrollsone|dag:0", before)           # the proposal fits there
+        self.assertNotIn("ren_sterrad|dag:0", before)
         e = self.someone()
-        editor.move(self.conn, self.day, e, "tidligvakt:0", "ren_kontrollsone")
+        editor.move(self.conn, self.day, e, "dag:0", "ren_kontrollsone")
         counts = editor.editor_extras(self.conn, self.day, self.grid())["counts"]
-        self.assertEqual(counts["ren_kontrollsone|tidligvakt:0"]["state"], "over")
-        self.assertEqual(counts["ren_sterrad|tidligvakt:0"]["state"], "short")
-        self.assertIn("kl. 07–11", counts["ren_sterrad|tidligvakt:0"]["tip"])
+        self.assertEqual(counts["ren_kontrollsone|dag:0"]["state"], "over")
+        self.assertEqual(counts["ren_sterrad|dag:0"]["state"], "short")
+        self.assertIn("kl. 07–11", counts["ren_sterrad|dag:0"]["tip"])
 
     def test_the_page_and_the_change_endpoint(self):
         status, _, text, _ = call("GET", f"/plan/dag?date={self.day}")          # the editor is the day view (R29)
         self.assertEqual(status, 200)
         self.assertIn('class="pg pe-grid"', text)
         e = self.someone()
-        body = f"date={self.day}&op=flytt&ansatt={e}&kolonne=tidligvakt:0&rad=ren_kontrollsone".encode()
+        body = f"date={self.day}&op=flytt&ansatt={e}&kolonne=dag:0&rad=ren_kontrollsone".encode()
         status, _, text, _ = call("POST", "/plan/dag/rutenett/endre", body=body)
         result = json.loads(text)
         self.assertTrue(result["ok"], result["message"])

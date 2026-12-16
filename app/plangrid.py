@@ -1,7 +1,11 @@
-"""The day as a grid (R26, D134): shift groups across, split at their rotation
-time (Dagvakt før/etter 11 · Mellomvakt før/etter 16 · Aftenvakt før/etter
-18), the department's rows down (zone by zone; Arbeidsbord split into its
-worktable rows). One cell = the people on that row in that half of the shift.
+"""The day as a grid (R26, D134, R36): four columns – Dagvakt FØR/ETTER and
+Aftenvakt FØR/ETTER rullering – and the department's rows down (zone by zone;
+Arbeidsbord split into its worktable rows). One cell = the people on that row
+in that half of *their own* shift: people rotate about halfway through, at
+slightly different times, so the columns carry no clock times. A mellomvakt
+spans the middle – its first half under Dagvakt ETTER, its second under
+Aftenvakt FØR – and is marked «M». The planner still uses 11/16/18 as the
+reference rotation times.
 
 Shared by the printout, the plan editor and – later – a landscape board, so
 they never disagree. Public content only (as the board, D46/D120): names,
@@ -15,7 +19,16 @@ from collections import defaultdict
 
 from app import ansvar, domain, planner, service
 
-GRID_GROUPS = ("tidligvakt", "mellomvakt", "senvakt")     # shift groups that get columns
+GRID_GROUPS = ("tidligvakt", "mellomvakt", "senvakt", "helgevakt")   # shift groups placed in the grid
+COLUMNS = [("dag:0", "Dagvakt", "FØR"), ("dag:1", "Dagvakt", "ETTER"),
+           ("aften:0", "Aftenvakt", "FØR"), ("aften:1", "Aftenvakt", "ETTER")]
+# (shift group, half of the person's own shift) -> column (R36)
+COLUMN_OF = {("tidligvakt", 0): "dag:0", ("tidligvakt", 1): "dag:1",
+             ("mellomvakt", 0): "dag:1", ("mellomvakt", 1): "aften:0",
+             ("senvakt", 0): "aften:0", ("senvakt", 1): "aften:1",
+             ("helgevakt", 0): "dag:0", ("helgevakt", 1): "dag:1"}
+# whose «etter behov» a column shows
+COLUMN_GROUP = {"dag:0": "tidligvakt", "dag:1": "tidligvakt", "aften:0": "senvakt", "aften:1": "senvakt"}
 WORKTABLE_SECTION = "Arbeidsbord"                          # the header over the worktable rows
 
 
@@ -31,6 +44,32 @@ def _dt(date: dt.date, t: str, after: dt.datetime | None = None) -> dt.datetime:
     if after is not None and value <= after:
         value += dt.timedelta(days=1)
     return value
+
+
+def person_spans(date: dt.date, shift: dict, rotations: dict) -> dict[str, tuple[dt.datetime, dt.datetime]]:
+    """column key -> (start, end) of that part of one person's shift (R36): the
+    half before their group's rotation point and the half after it."""
+    category = shift["category"]
+    if category not in GRID_GROUPS:
+        return {}
+    a = _dt(date, shift["start"])
+    if a.time() < domain.OPERATIONAL_DAY_START:
+        a += dt.timedelta(days=1)
+    b = _dt(date, shift["end"], after=a)
+    rot = rotations.get(category)
+    cut = dt.datetime.combine(date, rot) if rot else None
+    if cut and a < cut < b:
+        halves = [(0, a, cut), (1, cut, b)]
+    elif cut and a >= cut:
+        halves = [(1, a, b)]
+    else:
+        halves = [(0, a, b)]
+    return {COLUMN_OF[(category, h)]: (x, y) for h, x, y in halves}
+
+
+def spans_of(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> dict[str, tuple[dt.datetime, dt.datetime]]:
+    shift = planner.day_shifts(conn, date).get(employee_id)
+    return person_spans(date, shift, service.rotation_times(conn)) if shift else {}
 
 
 def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False) -> dict:
@@ -55,33 +94,30 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
     def holds_ansvar(e: str, a: dt.datetime, b: dt.datetime) -> bool:
         return any(h == e and x < b and a < y for h, x, y in holds)
 
-    # -- columns: each grid group present, split at its rotation time
+    # -- columns (R36): Dagvakt FØR/ETTER, Aftenvakt FØR/ETTER – each person by
+    # the halves of their own shift; a group shows when anyone placed falls in it
+    spans = {e: person_spans(date, s, rotations) for e, s in shifts.items()}
+    placed = {r["employee_id"] for r in rows}
+    used = {k for e in placed for k in spans.get(e, {})}
     columns = []
-    for category in GRID_GROUPS:
-        mine = [r for r in rows if r["shift_category"] == category]
-        if not mine:
+    for key, group, half in COLUMNS:
+        if not any(k.split(":")[0] == key.split(":")[0] for k in used):
             continue
-        spans = [service._to_datetimes(date, r) for r in mine]
-        first, last = min(a for a, _ in spans), max(b for _, b in spans)
-        rot = rotations.get(category)
-        cut = dt.datetime.combine(date, rot) if rot else None
-        label = service.SHIFT_CATEGORY_LABELS.get(category, category)
-        if cut and first < cut < last:
-            columns.append({"key": f"{category}:0", "category": category, "group": label, "half": f"før {short(cut)}",
-                            "start": first, "end": cut})
-            columns.append({"key": f"{category}:1", "category": category, "group": label, "half": f"etter {short(cut)}",
-                            "start": cut, "end": last})
-        else:
-            columns.append({"key": f"{category}:0", "category": category, "group": label, "half": "",
-                            "start": first, "end": last})
+        times = [ab for e in placed for k, ab in spans.get(e, {}).items() if k == key]
+        start = min((a for a, _ in times), default=None)
+        end = max((b for _, b in times), default=None)
+        columns.append({"key": key, "group": group, "half": half, "start": start, "end": end,
+                        "groupstart": half == "FØR", "groupend": half == "ETTER",
+                        "categories": sorted({c for (c, h), k in COLUMN_OF.items() if k == key})})
     for c in columns:
-        c["span"] = f"{short(c['start'])}–{short(c['end'])}"
+        c["span"] = f"{short(c['start'])}–{short(c['end'])}" if c["start"] else ""
 
     def columns_of(r) -> list[dict]:
-        """Every column of the person's group the segment overlaps (usually one)."""
+        """The columns the segment falls in, by the halves of the person's own shift."""
         a, b = service._to_datetimes(date, r)
-        mine = [c for c in columns if c["category"] == r["shift_category"]]
-        return [c for c in mine if c["start"] < b and a < c["end"]] or mine[-1:]
+        mine = spans.get(r["employee_id"], {})
+        keys = [k for k, (x, y) in mine.items() if x < b and a < y] or list(mine)[-1:]
+        return [c for c in columns if c["key"] in keys]
 
     # -- rows: zone by zone; Arbeidsbord split into its worktable rows
     structure = planner.plan_structure(conn)
@@ -103,6 +139,7 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
             "name": r["display_name"], "hours": hours.get(r["employee_id"], f"{short(a)}–{short(b)}"),
             "ansvar": holds_ansvar(r["employee_id"], max(a, col["start"]), min(b, col["end"])),
             "locked": bool(r["locked"]), "start": r["start"], "end": r["end"],
+            "mellom": r["shift_category"] == "mellomvakt", "category": r["shift_category"],
             "function_id": r["function_id"], "worktable_id": r["worktable_id"],
         })
     for people in cells.values():
@@ -115,7 +152,7 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         grid_rows = []
         for f in functions:
             fid = f["function_id"]
-            behov = {c["key"]: (fid, c["category"]) in shared for c in columns}
+            behov = {c["key"]: (fid, COLUMN_GROUP[c["key"]]) in shared for c in columns}
             if fid == remainder and worktables:
                 # A subsection of its own (R27): «Arbeidsbord» over the worktable rows.
                 tables = []

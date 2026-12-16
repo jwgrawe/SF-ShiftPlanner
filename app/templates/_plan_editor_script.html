@@ -99,7 +99,7 @@
     e.dataTransfer.setData("text/plain", chip.dataset.name);
     chip.classList.add("pe-dragging");
     wrap.querySelectorAll("td.pe-cell").forEach(function (td) {
-      if (td.dataset.cat !== drag.cat) td.classList.add("pe-no");
+      if ((td.dataset.cats || "").indexOf(" " + drag.cat + " ") < 0) td.classList.add("pe-no");
       else if (drag.can.indexOf(" " + td.dataset.fn + " ") < 0) td.classList.add("pe-nocomp");
       else td.classList.add("pe-ok");
     });
@@ -111,7 +111,7 @@
   });
   wrap.addEventListener("dragover", function (e) {
     var td = e.target.closest("td.pe-cell");
-    if (!drag || !td || td.dataset.cat !== drag.cat) return;
+    if (!drag || !td || (td.dataset.cats || "").indexOf(" " + drag.cat + " ") < 0) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     wrap.querySelectorAll(".pe-over").forEach(function (c) { if (c !== td) c.classList.remove("pe-over"); });
@@ -119,13 +119,14 @@
   });
   wrap.addEventListener("drop", function (e) {
     var td = e.target.closest("td.pe-cell");
-    if (!drag || !td || td.dataset.cat !== drag.cat) return;
+    if (!drag || !td || (td.dataset.cats || "").indexOf(" " + drag.cat + " ") < 0) return;
     e.preventDefault();
     var d = drag, row = td.dataset.row, col = td.dataset.col;
     if (row === d.from && col === d.col) return;
     if (d.can.indexOf(" " + td.dataset.fn + " ") < 0 &&
         !confirm(d.name + " har ikke registrert kompetanse for «" + td.dataset.label + "». Flytte likevel?")) return;
-    var halves = wrap.querySelectorAll('td.pe-cell[data-row="' + row + '"][data-cat="' + d.cat + '"]').length > 1;
+    var halves = Array.prototype.filter.call(wrap.querySelectorAll('td.pe-cell[data-row="' + row + '"]'), function (x) {
+      return (x.dataset.cats || "").indexOf(" " + d.cat + " ") >= 0; }).length > 1;
     send({ op: "flytt", ansatt: d.emp, kolonne: col, rad: row }, function () {
       // R34: say what the button does – the other half of the shift goes there too
       return halves ? { label: "Flytt hele vakten (" + d.hours + ") hit", run: function () {

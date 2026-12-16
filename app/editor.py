@@ -91,18 +91,20 @@ def _columns(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
 
 def _segments(conn: sqlite3.Connection, date: dt.date, employee_id: str,
               column: dict) -> list[sqlite3.Row]:
-    """The person's assignments inside the column, split at its edges first."""
+    """The person's assignments inside the column – that half of *their* shift
+    (R36) – split at its edges first."""
     d = date.isoformat()
     out = []
-    shift = planner.day_shifts(conn, date).get(employee_id)
-    if shift is None or shift["category"] != column["category"]:
-        return out                                      # not their shift group's column
+    span = plangrid.spans_of(conn, date, employee_id).get(column["key"])
+    if span is None:
+        return out                                      # not a column this person's shift has
+    lo, hi = span
     for row in conn.execute("SELECT * FROM assignments WHERE plan_date = ? AND employee_id = ? ORDER BY start",
                             (d, employee_id)).fetchall():
         a, b = service._to_datetimes(date, row)
-        if b <= column["start"] or a >= column["end"]:
+        if b <= lo or a >= hi:
             continue
-        for cut in (column["start"], column["end"]):
+        for cut in (lo, hi):
             if a < cut < b:
                 conn.execute("UPDATE assignments SET end = ? WHERE assignment_id = ?",
                              (cut.strftime("%H:%M"), row["assignment_id"]))
@@ -114,7 +116,7 @@ def _segments(conn: sqlite3.Connection, date: dt.date, employee_id: str,
         for r in conn.execute("SELECT * FROM assignments WHERE plan_date = ? AND employee_id = ? ORDER BY start",
                               (d, employee_id)):
             a2, b2 = service._to_datetimes(date, r)
-            if column["start"] <= a2 and b2 <= column["end"] and r["assignment_id"] not in {x["assignment_id"] for x in out}:
+            if lo <= a2 and b2 <= hi and r["assignment_id"] not in {x["assignment_id"] for x in out}:
                 out.append(r)
     return out
 
@@ -166,7 +168,8 @@ def move(conn: sqlite3.Connection, date: dt.date, employee_id: str, column_key: 
         raise EditError("Ukjent kolonne.")
     function_id, worktable_id, label = _row_target(conn, row_id)
     name = _name(conn, employee_id)
-    targets = [c for c in columns.values() if c["category"] == column["category"]] if whole else [column]
+    mine = plangrid.spans_of(conn, date, employee_id)
+    targets = [c for c in columns.values() if c["key"] in mine] if whole else [column]
     with conn:
         _remember(conn, date, f"{name} til {label}{' (hele vakten)' if whole else ''}")
         moved = 0
@@ -176,10 +179,11 @@ def move(conn: sqlite3.Connection, date: dt.date, employee_id: str, column_key: 
                              "WHERE assignment_id = ?", (function_id, worktable_id, seg["assignment_id"]))
                 moved += 1
         if not moved:
-            raise EditError(f"{name} er ikke på jobb i {column['group'].lower()} {column['span']}.")
+            raise EditError(f"{name} er ikke på jobb i {column['group'].lower()} {column['half'].lower()} rullering.")
         _merge(conn, date, employee_id)
         _touched(conn, date)
-    half = "" if whole or not column["half"] else f" ({column['span']})"
+    span = mine.get(column["key"])
+    half = "" if whole or not span or len(mine) < 2 else f" ({plangrid.short(span[0])}–{plangrid.short(span[1])})"
     return f"{name} er flyttet til {label}{half}."
 
 
@@ -440,6 +444,8 @@ def editor_extras(conn: sqlite3.Connection, date: dt.date, grid: dict) -> dict:
             cov_zone[z][h] += 1
 
     def judge(need: dict[int, int], have: dict[int, int], c: dict) -> dict | None:
+        if c["start"] is None:
+            return None
         start = c["start"].hour
         last = c["end"].hour if c["end"].minute == 0 else c["end"].hour + 1
         hours = [h for h in range(start, last) if h in need]
