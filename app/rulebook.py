@@ -244,7 +244,9 @@ def _times(c: dict) -> str:
     order = {g: i for i, g in enumerate(service.SHIFT_CATEGORY_ORDER)}
     on.sort(key=lambda x: order.get(x[0], 9))
     first = join([f"{GROUP_NAMES.get(g, g)} kl. {clock(t)}" for g, t in on])
-    text = f"Vaktene rullerer midt i vakten: {first}." if on else "Ingen vaktgrupper rullerer."
+    text = (f"Vaktene rullerer omtrent midt i vakten: {first}. Planen viser hver vaktgruppe som FØR og ETTER "
+            "rulleringen; mellomvakten står i de to midterste kolonnene, merket M." if on
+            else "Ingen vaktgrupper rullerer.")
     if off:
         text += f" {join(off).capitalize()} rullerer ikke."
     return text

@@ -144,7 +144,7 @@ def people(conn: sqlite3.Connection) -> list[dict]:
         pid = (r["person_id"] or "").strip()
         if pid.isdigit() and int(pid) == 0:
             continue                                  # a PersonID-0 row kept by an old plan (R20)
-        if r["full_name"] in present:
+        if r["full_name"] in present or r["source_label"] == "manuell":     # added from the plan (R36)
             found.append({"key": r["full_name"], "full_name": r["full_name"],
                           "display": r["display_name"], "title": titles.get(r["full_name"], ""),
                           "temp": bool(r["is_temp"]), "person_id": r["person_id"] or ""})

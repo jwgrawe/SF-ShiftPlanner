@@ -1233,3 +1233,12 @@ button.pe-chip-btn.open { box-shadow: 0 0 0 2px var(--accent); }
 .pg-zone.adhoc .pg-zonehead th { background: #6b7a83; color: #fff; }
 .pg-zone.adhoc .pe-cell { background: #f3f5f6; min-height: 2.2rem; }
 .pe-flexhint { font-weight: 400; text-transform: none; letter-spacing: 0; opacity: 0.85; }
+/* R36: an extra on duty, added from the plan */
+.pe-extra-form, .pe-extra-new { display: flex; flex-wrap: wrap; gap: 0.5rem 0.9rem; align-items: flex-end; margin-top: 0.4rem; }
+.pe-extra-form label, .pe-extra-new label { display: flex; flex-direction: column; font-size: 0.85rem; gap: 0.15rem; }
+.pe-extra-form input[type=text], .pe-extra-new input[type=text] { font: inherit; padding: 0.3rem 0.45rem; }
+.pe-extra-who input { min-width: 18rem; }
+.pe-extra-form input.clock { width: 5.5rem; }
+.pe-extra-new { border-top: 1px dashed var(--line); padding-top: 0.5rem; }
+.pe-extra-new p { flex-basis: 100%; margin: 0; }
+.pe-extra-new label.vk-check { flex-direction: row; align-items: center; }

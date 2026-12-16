@@ -135,6 +135,38 @@
     });
   });
 
+  // ---- an extra on duty (R36): a known person from the list, or a new one
+  function extraId() {
+    var v = (document.getElementById("pe-extra-who") || {}).value || "";
+    var opt = Array.prototype.find.call(document.querySelectorAll("#pe-extra-list option"), function (o) { return o.value === v; });
+    return opt ? opt.dataset.id : "";
+  }
+  wrap.addEventListener("input", function (e) {
+    if (e.target.id !== "pe-extra-who") return;
+    var typed = e.target.value.trim(), known = extraId();
+    document.getElementById("pe-extra-new").hidden = !typed || !!known;
+    if (typed && !known && !document.getElementById("pe-extra-first").value) {
+      var parts = typed.split(/\s+/);                     // a guess the manager can correct
+      document.getElementById("pe-extra-first").value = parts.slice(0, -1).join(" ") || parts[0];
+      document.getElementById("pe-extra-last").value = parts.length > 1 ? parts[parts.length - 1] : "";
+    }
+  });
+  wrap.addEventListener("click", function (e) {
+    if (!e.target.closest("#pe-extra-send")) return;
+    var id = extraId(), fields = { op: "ekstra", ansatt: id,
+      fra: document.getElementById("pe-extra-fra").value, til: document.getElementById("pe-extra-til").value };
+    if (!id) {
+      fields.fornavn = document.getElementById("pe-extra-first").value;
+      fields.etternavn = document.getElementById("pe-extra-last").value;
+      fields.vikar = document.getElementById("pe-extra-temp").checked ? "1" : "";
+      if (!fields.fornavn.trim() || !fields.etternavn.trim()) {
+        document.getElementById("pe-extra-new").hidden = false;
+        showToast("Skriv fornavn og etternavn for en ny person.", false); return;
+      }
+    }
+    send(fields);
+  });
+
   // ---- absence (R29): pick a person, the hours they are away, «Meld borte»
   function awayFor(emp) {
     var sel = document.getElementById("pe-away-who");

@@ -54,7 +54,7 @@
       {% for cell in emp.cells %}
         <td class="cell">
           {% if cell is none %}<span class="muted">–</span>
-          {% elif cell.adhoc %}<span class="muted">ad hoc</span>
+          {% elif cell.adhoc %}<span class="muted">Fleksibel</span>
           {% else %}
             <span class="seq">
               {% for part in cell.sequence %}

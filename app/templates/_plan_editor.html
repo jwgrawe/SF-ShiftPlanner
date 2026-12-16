@@ -164,4 +164,30 @@
     {% endif %}
   </section>
   {% endif %}
+
+  {# ---- an extra on duty (R36): someone not in turnus or ukeplan #}
+  {% if has_roster %}
+  <section class="card pe-extra" id="pe-extra">
+    <h2 class="bm-h">Legg til en ekstra på vakt</h2>
+    <p class="muted small">For en som er på jobb i dag uten å stå i turnus eller ukeplan, f.eks. en innleid vikar.
+      Personen havner i «Fleksibel» øverst i planen, og vakten lagres under Endringer i vaktlisten.</p>
+    <div class="pe-extra-form">
+      <label class="pe-extra-who">Hvem <input type="text" id="pe-extra-who" list="pe-extra-list" autocomplete="off"
+        placeholder="Begynn å skrive et navn …"></label>
+      <datalist id="pe-extra-list">
+        {% for p in extra_people %}<option value="{{ p.display_name }} – {{ p.full_name }}" data-id="{{ p.employee_id }}"></option>{% endfor %}
+      </datalist>
+      <label>Fra <input type="text" id="pe-extra-fra" class="clock" inputmode="numeric" placeholder="08:00"></label>
+      <label>til <input type="text" id="pe-extra-til" class="clock" inputmode="numeric" placeholder="15:30"></label>
+      <button class="btn" type="button" id="pe-extra-send">Legg til</button>
+    </div>
+    <div class="pe-extra-new" id="pe-extra-new" hidden>
+      <p class="small"><strong>Ny person</strong> – ikke registrert fra før. Skriv fornavn og etternavn hver for seg, slik
+        at personen kjennes igjen hvis den senere står i turnus eller ukeplan.</p>
+      <label>Fornavn <input type="text" id="pe-extra-first" autocomplete="off"></label>
+      <label>Etternavn <input type="text" id="pe-extra-last" autocomplete="off"></label>
+      <label class="vk-check"><input type="checkbox" id="pe-extra-temp" checked> Vikar – bruk standardkompetansen</label>
+    </div>
+  </section>
+  {% endif %}
 </div>

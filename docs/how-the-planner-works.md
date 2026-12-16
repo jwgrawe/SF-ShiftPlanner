@@ -44,7 +44,8 @@ shift without rotating** – Sterrad + poliklinikker/løspakk if possible
 | A new heavy day past the weekly cap / target | 60 / 20 (70 with P3 «maal») | the cap is broken only to avoid a shortfall (P2 «over»); forbidden with P2 «kort» |
 | Heavy hours × the person's exposure share | 10 | heavy work to the least exposed, between otherwise equal plans |
 | Moving someone the earlier plan had placed (re-planning) | 3 / half | stability |
-| A half with nowhere useful to go | 20 | → «Ad hoc» (P5) – never someone who is needed |
+| A half with nowhere useful to go, or in «Fleksibel» | 20 | → «Fleksibel» (P5) – never someone who is needed |
+| More on Arbeidsbord than it has stations | 100 / person-hour | Arbeidsbord takes at most the number of stations (the sum of the active worktables); the rest stand in «Fleksibel» at the top of the plan, where a manager drags them (R36/D156) |
 
 Locked placements are kept as they are. The date seeds a tiny tie-break, so
 equal choices vary from day to day but the same day always comes out the
@@ -107,8 +108,8 @@ From this the app keeps two counts per person:
    3. **Zone totals**: uren and steril are topped up to their head-count
       with Produksjon uren/steril, the same way.
    4. **Everyone left** goes to Arbeidsbord (weekdays).
-   5. Anyone still free who can't take Arbeidsbord goes to **«Ad hoc»**
-      (finds their own place or asks a manager), unless chosen otherwise under
+   5. Anyone still free who can't take Arbeidsbord goes to **«Fleksibel»**
+      (was «Ad hoc»: a manager places them), unless chosen otherwise under
       Avvik og tiltak (P5).
 4. Days are planned **in date order**, so each day sees the plans before it.
 

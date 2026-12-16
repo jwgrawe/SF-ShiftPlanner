@@ -490,3 +490,95 @@ def editor_extras(conn: sqlite3.Connection, date: dt.date, grid: dict) -> dict:
         p["locked"] |= bool(r["locked"])
         p["manual"] |= r["source"] == "manuell"
     return {"counts": counts, "zone_counts": zone_counts, "people": people}
+
+
+# ------------------------------------------------------------------ an extra on duty (R36)
+def extra_people(conn: sqlite3.Connection) -> list[dict]:
+    """Who can be added as an extra: everyone known from the imports, and
+    people added here earlier."""
+    return [dict(r) for r in conn.execute(
+        """SELECT employee_id, display_name, full_name FROM employees
+           WHERE (origin = 'import' OR source_label = 'manuell')
+             AND NOT (person_id IS NOT NULL AND person_id <> '' AND CAST(person_id AS INTEGER) = 0)
+           ORDER BY full_name""")]
+
+
+def _new_person(conn: sqlite3.Connection, first: str, last: str, temp: bool) -> tuple[str, str]:
+    """A person not in turnus or ukeplan. Named as the exports name people
+    («Etternavn Fornavn»), so the next import with that name is the same
+    person, not a new one. A vikar gets the standard competency as their own."""
+    full = f"{last} {first}"
+    same = conn.execute("SELECT employee_id, display_name FROM employees WHERE full_name = ? AND "
+                        "(origin = 'import' OR source_label = 'manuell')", (full,)).fetchall()
+    if len(same) == 1:
+        return same[0]["employee_id"], f"{same[0]['display_name']} fantes allerede og er brukt"
+    if len(same) > 1:
+        raise EditError(f"Flere heter «{full}» – velg riktig person i søket i stedet.")
+    ids = [r[0] for r in conn.execute("SELECT employee_id FROM employees WHERE employee_id LIKE 'A%'")]
+    n = max([int(i[1:]) for i in ids if i[1:].isdigit()] or [0]) + 1
+    eid = f"A{n:04d}"
+    conn.execute("INSERT INTO employees (employee_id, source_label, first_name, last_name, display_name, works_at, "
+                 "full_name, person_id, origin, is_temp) VALUES (?, 'manuell', ?, ?, ?, 'sf', ?, NULL, 'import', ?)",
+                 (eid, first, last, f"{first} {last[:1]}.", full, 1 if temp else 0))
+    if temp:
+        standard = list(conn.execute("SELECT competency_id, status FROM standard_competencies"))
+        conn.executemany("INSERT OR IGNORE INTO competency_rows (full_name, competency_id, status) VALUES (?, ?, ?)",
+                         [(full, r[0], r[1]) for r in standard])
+        conn.executemany("INSERT OR REPLACE INTO employee_competencies (employee_id, competency_id, status, source) "
+                         "VALUES (?, ?, ?, 'standard')", [(eid, r[0], r[1]) for r in standard])
+    return eid, f"{first} {last} er lagt til som ny{' vikar med standardkompetansen' if temp else ''}"
+
+
+def add_extra(conn: sqlite3.Connection, date: dt.date, employee_id: str = "", first: str = "", last: str = "",
+              temp: bool = True, start: str = "", end: str = "") -> str:
+    """Someone on duty who isn't in turnus or ukeplan (an extra hired for the
+    day): recorded as an «Endring i vaktlisten» with own times – so it outlives
+    new imports and is logged – and put in «Fleksibel», ready to be dragged."""
+    from app import applog, db, hr_import, roster_changes
+    try:
+        a = domain.parse_clock(start).strftime("%H:%M")
+        b = domain.parse_clock(end).strftime("%H:%M")
+    except ValueError:
+        raise EditError("Skriv når personen er på jobb, f.eks. 8 og 1530.") from None
+    if a == b:
+        raise EditError("Fra og til kan ikke være like.")
+    first, last = first.strip(), last.strip()
+    with conn:
+        if employee_id:
+            row = conn.execute("SELECT display_name FROM employees WHERE employee_id = ?", (employee_id,)).fetchone()
+            if row is None:
+                raise EditError("Fant ikke personen – velg fra listen.")
+            eid, who = employee_id, row["display_name"]
+        else:
+            if not first or not last:
+                raise EditError("Skriv både fornavn og etternavn – da kjennes personen igjen i neste turnus eller ukeplan.")
+            eid, who = _new_person(conn, first, last, temp)
+            applog.log(conn, "vaktliste", f"Ny person lagt til fra planen: {first} {last}"
+                                          f"{' (vikar, standardkompetanse)' if temp else ''}.")
+    if db.is_demo():                                   # the demo roster is generated: write the day directly
+        with conn:
+            conn.execute("INSERT OR REPLACE INTO roster (date, employee_id, shift_code, start_override, end_override, "
+                         "category_override, source) VALUES (?, ?, 'MAN', ?, ?, ?, 'manuell')",
+                         (date.isoformat(), eid, a, b, hr_import.suggest_category(a, b)))
+    else:
+        try:
+            roster_changes.save(conn, {"employee_id": eid, "date": date.isoformat(), "kind": "tid",
+                                       "start": a, "end": b, "note": "Ekstra – lagt til fra planen"})
+        except roster_changes.Invalid as error:
+            raise EditError(str(error)) from None
+        hr_import.rebuild(conn)
+    name = _name(conn, eid)
+    with conn:
+        _remember(conn, date, f"{name} lagt til som ekstra")
+        adhoc = planner.plan_structure(conn)["adhoc"]
+        planned = adhoc and conn.execute("SELECT 1 FROM assignments WHERE plan_date = ? LIMIT 1",
+                                         (date.isoformat(),)).fetchone()
+        if planned:
+            conn.execute("DELETE FROM assignments WHERE plan_date = ? AND employee_id = ?", (date.isoformat(), eid))
+            conn.execute("INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source) "
+                         "VALUES (?, ?, ?, ?, ?, 0, 'manuell')", (date.isoformat(), eid, adhoc, a, b))
+        _touched(conn, date)
+    where = ("står i Fleksibel – dra personen dit den trengs" if planned
+             else "kommer med når planen for dagen lages")
+    return (f"{who}. {name} er på jobb {plangrid.short(a)}–{plangrid.short(b)} og {where}. "
+            "Vakten fjernes under Endringer i vaktlisten.")

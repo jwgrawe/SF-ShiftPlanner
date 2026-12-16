@@ -408,6 +408,7 @@ def _grid_model(conn, plan_date: dt.date) -> dict:
         "away_people": sorted(({"employee_id": e, "name": names.get(e, e), "start": s["start"], "end": s["end"]}
                                for e, s in shifts.items()), key=lambda p: p["name"].lower()),
         "away": absences_mod.day_absences(conn, plan_date),
+        "extra_people": editor.extra_people(conn),
         "summary": _plan_summary(conn, plan_date),
         # ansvarsvakt chosen by hand in the editor (R33: the reset is only offered then)
         "ansvar_manual": [r[0] for r in conn.execute(
@@ -472,6 +473,10 @@ async def plan_grid_change(request: Request):
             elif op == "fravaer":
                 message = editor.register_absence(conn, plan_date, who, str(form.get("fra", "")).strip() or None,
                                                   str(form.get("til", "")).strip() or None)
+            elif op == "ekstra":
+                message = editor.add_extra(conn, plan_date, str(form.get("ansatt", "")).strip(),
+                                           str(form.get("fornavn", "")), str(form.get("etternavn", "")),
+                                           form.get("vikar") == "1", str(form.get("fra", "")), str(form.get("til", "")))
             elif op == "fravaer-fjern":
                 message = editor.remove_absence(conn, plan_date, int(str(form.get("fravaer", "0")) or 0))
             elif op == "angre":
