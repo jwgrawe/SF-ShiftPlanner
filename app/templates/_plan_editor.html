@@ -75,9 +75,10 @@
       <tr class="pg-halves"><th></th>
         {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
     </thead>
-    {% for zone in g.zones %}
+    {# R36: «Fleksibel» first – the people to place – then the zones #}
+    {% for zone in (g.zones|selectattr('zone_id', 'equalto', 'adhoc')|list) + (g.zones|rejectattr('zone_id', 'equalto', 'adhoc')|list) %}
     <tbody class="pg-zone {{ zone.zone_id }}">
-      <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}</th>
+      <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}{% if zone.zone_id == 'adhoc' %} <span class="pe-flexhint">– dra dem dit de trengs</span>{% endif %}</th>
         {% for c in g.columns %}{% set zc = x.zone_counts.get(zone.zone_id ~ '|' ~ c.key) %}
           <th class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
         {% endfor %}</tr>

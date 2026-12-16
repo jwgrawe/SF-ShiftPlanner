@@ -121,6 +121,8 @@ def solve(problem: DayProblem) -> dict | None:
         for f in options:
             x[(h.key, f)] = m.binary()
             cost.append(_tie(problem, h.person, f) * x[(h.key, f)])
+            if f == problem.adhoc:
+                cost.append(w["unplaced"] * x[(h.key, f)])     # «Fleksibel» (R36): Arbeidsbord first
         unplaced[h.key] = m.binary()
         cost.append(w["unplaced"] * unplaced[h.key])
         m.require(m.total(x[(h.key, f)] for f in options) + unplaced[h.key] == 1)
@@ -197,6 +199,14 @@ def solve(problem: DayProblem) -> dict | None:
                 over = m.var()
                 m.require(have - over <= required)
                 cost.append(w["zone_excess"] * over)
+
+    # -- Arbeidsbord has as many places as stations (R36); the rest go to Fleksibel
+    if problem.bord_capacity and problem.remainder:
+        for t in problem.slots:
+            have = cov(problem.remainder, t)
+            over = m.var()
+            m.require(have - over <= problem.bord_capacity)
+            cost.append(w["bord_over"] * over)
 
     # -- heavy work (D110)
     ex = problem.exposure

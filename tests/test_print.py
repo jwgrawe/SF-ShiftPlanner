@@ -113,7 +113,8 @@ class PrintSheetTest(unittest.TestCase):
     def test_rows_zones_tints_and_etter_behov(self):
         sheet = self.sheet()
         zones = {z["zone_id"]: z for z in sheet["zones"]}
-        self.assertEqual(list(zones), ["uren", "ren", "steril"])
+        self.assertEqual(list(zones)[:3], ["uren", "ren", "steril"])
+        self.assertIn(list(zones)[3:], ([], ["adhoc"]))           # «Fleksibel» last, at the bottom
         ren = {r["row_id"]: r for r in zones["ren"]["rows"]}
         highlighted = [r["row_id"] for z in sheet["zones"] for r in z["rows"] if r["highlight"]]
         self.assertEqual(highlighted, ["ren_kontrollsone"])  # only kontrollsone is tinted (R27)

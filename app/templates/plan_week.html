@@ -23,7 +23,8 @@
     <input type="hidden" name="start" value="{{ monday }}"><input type="hidden" name="days" value="7">
     <button class="btn" type="submit">Lag forslag for hele uken</button>
   </form>
-  <form method="post" action="/plan/publiser">
+  <form method="post" action="/plan/publiser"
+        {% if fleksibel %}onsubmit="return confirm({{ (fleksibel|length ~ ' står fortsatt i Fleksibel denne uken (' ~ fleksibel[:6]|join(', ') ~ (' …' if fleksibel|length > 6 else '') ~ ').\n\nPubliser likevel? De vises da nederst i planen og på tavlen som «Fleksibel – avklar med leder».')|tojson|forceescape }});"{% endif %}>
     <input type="hidden" name="start" value="{{ monday }}"><input type="hidden" name="days" value="7">
     <input type="hidden" name="back" value="/plan/uke?start={{ monday }}">
     <button class="btn secondary" type="submit">Publiser hele uken</button>

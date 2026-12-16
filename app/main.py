@@ -334,6 +334,7 @@ def plan_week(request: Request, start: str):
         # earlier days of the week are mentioned apart, with their own link.
         model["missing"] = service.missing_times(conn, domain.operational_today(), monday,
                                                  monday + dt.timedelta(days=6))
+        model["fleksibel"] = service.fleksibel_people(conn, monday, 7)
     finally:
         conn.close()
     return TEMPLATES.TemplateResponse(request, "plan_week.html", model)
@@ -375,6 +376,7 @@ def plan_day(request: Request, date: str, visning: str | None = None,
         model["employee_options"] = service.employee_options(conn, plan_date)
         model["ansvar"] = ansvar.stored(conn, plan_date)
         model["crew"] = service.unplaced_crew(conn, plan_date)
+        model["fleksibel"] = service.fleksibel_people(conn, plan_date)
         if visning not in ("tidslinje", "blokker"):
             visning = None
             model.update(_grid_model(conn, plan_date))

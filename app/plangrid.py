@@ -174,12 +174,14 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
                 continue
             row_cells = {c["key"]: cells.get((fid, c["key"]), []) for c in columns}
             used = any(row_cells.values())
-            if not used and not (fid in demanded or any(behov.values())) and not f["lead_codes"]:
+            if (not used and not (fid in demanded or any(behov.values())) and not f["lead_codes"]
+                    and f["staffing_mode"] != "adhoc"):
                 continue                                        # nothing to show on this row
-            if not used and f["staffing_mode"] in ("adhoc", "adhoc_zone"):
-                continue
+            if not used and f["staffing_mode"] == "adhoc_zone":
+                continue                                        # «Fleksibel» is always there: a place to drag from and to
             grid_rows.append({"row_id": fid, "label": service.label_in_zone(f["name"], zone["name"]),
-                              "function_id": fid, "worktable_id": None, "kind": "fn", "highlight": f["highlight"] == "yes", "cells": row_cells,
+                              "function_id": fid, "worktable_id": None, "kind": "fn",
+                              "fleksibel": f["staffing_mode"] == "adhoc", "used": used, "highlight": f["highlight"] == "yes", "cells": row_cells,
                               "behov": behov})
         if grid_rows:
             zones.append({"zone_id": zone["zone_id"], "name": zone["name"], "rows": grid_rows})

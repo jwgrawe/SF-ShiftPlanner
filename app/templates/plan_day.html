@@ -26,7 +26,8 @@
     <a class="btn secondary" target="_blank" rel="noopener" href="/display?date={{ plan_date }}&time=10:00">Forhåndsvis tavle</a>
     <a class="btn secondary" href="/plan/utskrift?fra={{ plan_date }}&skriv=1">Skriv ut</a>
     {% if status == "draft" %}
-      <form method="post" action="/plan/publiser">
+      <form method="post" action="/plan/publiser"
+            {% if fleksibel %}onsubmit="return confirm({{ ('Disse står fortsatt i Fleksibel: ' ~ fleksibel|join(', ') ~ '.\n\nPubliser likevel? De vises da nederst i planen og på tavlen som «Fleksibel – avklar med leder».')|tojson|forceescape }});"{% endif %}>
         <input type="hidden" name="start" value="{{ plan_date }}">
         <button class="btn secondary" type="submit">Publiser</button>
       </form>

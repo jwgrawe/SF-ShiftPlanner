@@ -12,7 +12,7 @@
     <tr class="pg-halves"><th></th>
       {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
   </thead>
-  {% for zone in g.zones %}
+  {% for zone in g.zones if zone.zone_id != 'adhoc' or zone.rows|selectattr('used')|list %}
   <tbody class="pg-zone {{ zone.zone_id }}">
     <tr class="pg-zonehead"><th colspan="{{ g.columns|length + 1 }}">{{ zone.name }}</th></tr>
     {% for row in zone.rows %}

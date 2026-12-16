@@ -62,7 +62,7 @@ RULES: list[Rule] = [
          kind="level", default="merknad"),
     Rule("P5", "planlegging", "Noen på vakt kan ikke stå på restfunksjonen, og ingenting annet mangler folk",
          "Restfunksjonen er den alle andre går til (i SF: Arbeidsbord).",
-         choices=(("adhoc", "Sett på «Ad hoc» – fordeler seg selv eller avklarer med leder"),
+         choices=(("adhoc", "Sett i «Fleksibel» – leder fordeler dem der de trengs"),
                   ("sone", "Sett i en sone de er kvalifisert for"),
                   ("ingen", "La være uten plassering (merknad)")),
          default="adhoc"),

@@ -74,6 +74,19 @@ def planned_categories(conn: sqlite3.Connection, date: dt.date) -> set[str]:
     return {c for c in SHIFT_CATEGORY_ORDER if any((f, c) not in shared for f in ids)}
 
 
+def fleksibel_people(conn: sqlite3.Connection, first: dt.date, days: int = 1) -> list[str]:
+    """«Dag dd.mm: Navn» for everyone still in «Fleksibel» (R36) – asked about
+    before publishing."""
+    out = []
+    for r in conn.execute(
+            """SELECT DISTINCT a.plan_date, e.display_name FROM assignments a
+               JOIN functions f ON f.function_id = a.function_id JOIN employees e ON e.employee_id = a.employee_id
+               WHERE f.staffing_mode = 'adhoc' AND a.plan_date BETWEEN ? AND ? ORDER BY a.plan_date, e.display_name""",
+            (first.isoformat(), (first + dt.timedelta(days=days - 1)).isoformat())):
+        out.append(f"{dt.date.fromisoformat(r[0]):%d.%m}: {r[1]}" if days > 1 else r[1])
+    return out
+
+
 def unplaced_crew(conn: sqlite3.Connection, date: dt.date) -> list[dict]:
     """People on duty whose shift group isn't planned (night, weekend: R26) –
     «fordeles etter behov» – with their hours. Ansvarsvakt holders included."""

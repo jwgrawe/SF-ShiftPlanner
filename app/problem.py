@@ -92,6 +92,7 @@ class DayProblem:
     holders: set = field(default_factory=set)     # set by the optimiser: who holds it, all shift, in ren
     choice: dict = field(default_factory=dict)    # «Avvik og tiltak»
     exposure: dict = field(default_factory=dict)  # see build()
+    bord_capacity: int = 0                         # Arbeidsbord's stations (R36); 0 = no limit
 
     def halves_of(self, person: str) -> list[Half]:
         return [h for h in self.halves if h.person == person]
@@ -101,8 +102,14 @@ class DayProblem:
         person = self.people[half.person]
         if person.lead:
             return [person.lead]
-        return [f for f in sorted(self.planned_posts)
-                if f in person.eligible and (f, person.category) not in self.etter_behov]
+        posts = [f for f in sorted(self.planned_posts)
+                 if f in person.eligible and (f, person.category) not in self.etter_behov]
+        # «Fleksibel» (R36): where those go who could stand on Arbeidsbord when it is full. Someone
+        # who can't stand there isn't sent to Fleksibel by the rotation – they stay (rule 5.2),
+        # or, fitting nowhere, follow P5 as before.
+        if self.adhoc and self.adhoc in person.eligible and self.remainder in person.eligible:
+            posts.append(self.adhoc)
+        return posts
 
     def move_allowed(self, before: str, after: str) -> bool:
         """At a rotation point (R29/A1–A2): stay; swap uren ↔ Arbeidsbord;
@@ -248,10 +255,11 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
         names={r[0]: r[1] for r in conn.execute("SELECT function_id, name FROM functions")},
         demand=demand, zone_min=zone_min, zone_fill=dict(structure["zone_fill"]),
         remainder=structure["remainder"], adhoc=structure["adhoc"],
-        side_a=side_a, side_b=side_b,
+        side_a=side_a, side_b=side_b | ({structure["adhoc"]} if structure["adhoc"] else set()),   # Fleksibel is reserve too
         etter_behov=frozenset(shared),
         planned_posts=planned_posts, handover=handover, locked=locked,
         ansvar_posts=ansvar_posts, ansvar_people=ansvar_people, ansvar_slots=ansvar_slots, previous=previous, choice=contingency.values(conn),
         exposure={"threshold": rules["threshold"], "cap": rules["cap"], "target": rules["target"],
                   "week": week, "load": load, "share": share},
+        bord_capacity=conn.execute("SELECT COALESCE(SUM(tables), 0) FROM worktables WHERE active = 1").fetchone()[0],
     )

@@ -102,9 +102,9 @@ def person(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> dict:
         elif a in day.side_b and b in day.side_a:
             lines.append(_line(f"Kom fra reserven {when} og tok plassen til en som byttet.", "5.2"))
         elif a == b and a in day.side_a:
-            if not (day.side_b & p.eligible):
+            if not ((day.side_b - {day.adhoc}) & p.eligible):
                 lines.append(_line(f"Blir på {names[a]} hele vakten: kan ikke stå på "
-                                   f"{rulebook.join([names[f] for f in sorted(day.side_b)])}.", "5.2"))
+                                   f"{rulebook.join([names[f] for f in sorted(day.side_b - {day.adhoc})])}.", "5.2"))
             else:
                 lines.append(_line(f"Blir på {names[a]} hele vakten: det var flere som skulle bytte enn det var plass til.",
                                    "5.5"))
@@ -117,8 +117,11 @@ def person(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> dict:
         elif b in day.side_b and a not in day.side_b:
             lines.append(_line(f"Gikk til reserven {when}, fordi {names[a]} trengte færre.", "5.3"))
 
-    # no post, or «Ad hoc»
-    if any(f is None or f == day.adhoc for f in posts) and posts:
+    # «Fleksibel» (R36): Arbeidsbord was full, or nothing else fits
+    if any(f == day.adhoc for f in posts) and day.remainder in p.eligible and day.bord_capacity:
+        lines.append(_line(f"Står i Fleksibel: {day.names.get(day.remainder, 'Arbeidsbord')} var fullt "
+                           f"({day.bord_capacity} arbeidsstasjoner), og ingen annen funksjon manglet folk.", "4.4"))
+    elif any(f is None or f == day.adhoc for f in posts) and posts:
         lines.append(_line("Passet ikke på noen funksjon som manglet folk.", "4.3"))
 
     # by hand, locked
@@ -209,13 +212,13 @@ def summary(conn: sqlite3.Connection, date: dt.date) -> dict | None:
 
     # who didn't rotate, when, and why (R34: precise, not just «stood in uren»)
     stay_lines = []
-    reserve = " / ".join(sorted(day.names.get(f, f) for f in day.side_b)) or "reserven"
+    reserve = " / ".join(sorted(day.names.get(f, f) for f in day.side_b - {day.adhoc})) or "reserven"
     for person in day.people.values():
         hs = sorted(day.halves_of(person.id), key=lambda h: h.start)
         for h0, h1 in zip(hs, hs[1:]):
             a, b = placement.get(h0.key), placement.get(h1.key)
             if a is not None and a == b and a in day.side_a and not person.lead:
-                why = (f"kan ikke stå på {reserve}" if not (day.side_b & person.eligible)
+                why = (f"kan ikke stå på {reserve}" if not ((day.side_b - {day.adhoc}) & person.eligible)
                        else f"for få på {reserve} å bytte med")
                 stay_lines.append({"what": person.name, "when": f"kl. {h1.start:%H:%M}",
                                    "detail": f"ble på {name(a)} – {why}"})

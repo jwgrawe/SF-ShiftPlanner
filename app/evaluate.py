@@ -54,8 +54,10 @@ WEIGHTS = {
     "ansvar_gap": 150.0,  # per hour nobody from the planned shifts can hold the ansvarsvakt (R29)
     "ansvar_holder": 30.0,  # per holder: one person for the whole evening rather than two
     "ansvar_fallback": 15.0,  # the holder on Arbeidsbord rather than Sterrad + poliklinikker
+    "bord_over": 100.0,   # per person-hour on Arbeidsbord beyond its stations (R36): the rest go to Fleksibel
     "unplaced": 20.0,     # per half with no post: below an extra person's hours, above Arbeidsbord (0) –
-                          # so someone who fits nowhere useful goes to «Ad hoc» (P5), never someone needed
+                          # so someone who fits nowhere useful goes to «Fleksibel», never someone needed;
+                          # also per half placed in Fleksibel (R36): Arbeidsbord first, up to its stations
 }
 
 
@@ -66,6 +68,7 @@ class Evaluation:
     short: dict = field(default_factory=dict)         # (posts, slot) -> people missing
     excess: dict = field(default_factory=dict)
     zone_short: dict = field(default_factory=dict)
+    bord_over: dict = field(default_factory=dict)      # slot -> people on Arbeidsbord beyond its stations
     stays: list = field(default_factory=list)          # people who didn't rotate
     moves: list = field(default_factory=list)          # (person, from, to) at rotation points
 
@@ -103,9 +106,10 @@ def evaluate(problem: DayProblem, placement: dict) -> Evaluation:
     for half in problem.halves:
         person = problem.people[half.person]
         post = placement.get(half.key)
-        if post is None:
+        if post is None or post == problem.adhoc:      # no post, or «Fleksibel» (R36)
             ev.soft["unplaced"] += w["unplaced"]
-            continue
+            if post is None:
+                continue
         if person.lead and post != person.lead:
             ev.hard.append(("lead", half.person, f"{person.name} har vaktkoden {person.code}, men står ikke på "
                                                  f"{problem.names.get(person.lead, person.lead)}"))
@@ -154,6 +158,13 @@ def evaluate(problem: DayProblem, placement: dict) -> Evaluation:
                 ev.soft["zone_short"] += w["zone_short"] * (required - have)
             elif have > required + 1e-6 and zone != rest_zone and t not in problem.handover:
                 ev.soft["zone_excess"] += w["zone_excess"] * (have - required)
+    # Arbeidsbord has as many places as stations (R36); the rest belong in Fleksibel
+    if problem.bord_capacity and problem.remainder:
+        for t in problem.slots:
+            over = cov[problem.remainder][t] - problem.bord_capacity
+            if over > 1e-6:
+                ev.bord_over[t] = over
+                ev.soft["bord_over"] += w["bord_over"] * over
 
     # -- heavy work and churn
     ex = problem.exposure

@@ -121,6 +121,7 @@ def context(conn: sqlite3.Connection, today: dt.date | None = None) -> dict:
         "zone_totals": sorted({r[0] for r in conn.execute(
             "SELECT zone_id FROM staffing_demand WHERE row_type = 'zone_total' AND required > 0")}),
         "codes": conn.execute("SELECT COUNT(*) FROM shift_codes WHERE kind = 'vanlig'").fetchone()[0],
+        "stations": conn.execute("SELECT COALESCE(SUM(tables), 0) FROM worktables WHERE active = 1").fetchone()[0],
     }
 
 
@@ -216,7 +217,7 @@ def _roles(c: dict) -> str:
     return " ".join(parts) + " De andre funksjonene får det antallet grunnbemanningen sier."
 
 
-P5_TEXT = {"adhoc": "settes de på «Ad hoc» og avklarer med leder",
+P5_TEXT = {"adhoc": "settes de i «Fleksibel», og leder fordeler dem",
            "sone": "settes de i en sone de er kvalifisert for",
            "ingen": "står de uten plassering, med en merknad"}
 
@@ -225,6 +226,16 @@ def _unplaced(c: dict) -> str:
     rest = next((f["name"] for f in c["grid"] if f["staffing_mode"] == "rest"), "restfunksjonen")
     return (f"Kan noen ikke stå på {rest}, og ingen annen funksjon mangler folk, "
             f"{P5_TEXT.get(c['choice']['P5'], P5_TEXT['adhoc'])}.")
+
+
+def _stations(c: dict) -> str:
+    rest = next((f["name"] for f in c["grid"] if f["staffing_mode"] == "rest"), "Arbeidsbord")
+    if not c["stations"]:
+        return f"{rest} har ingen arbeidsstasjoner registrert, så det er ingen grense for hvor mange som står der."
+    n = c["stations"]
+    return (f"{rest} har {n} arbeidsstasjon{'er' if n != 1 else ''}, og får aldri flere enn det. De som er til "
+            "overs, settes i «Fleksibel» øverst i planen, der leder drar dem dit de trengs. Fleksibel er også en "
+            "del av reserven ved rulleringen.")
 
 
 def _times(c: dict) -> str:
@@ -391,6 +402,8 @@ RULES: list[Rule] = [
     Rule("4.2", 4, "Hvem funksjonene får", "info", _roles, ("Grunnbemanning", "/admin/bemanning#bemanningsmate")),
     Rule("4.3", 4, "Når noen ikke passer noe sted", "valg", _unplaced,
          ("Avvik og tiltak", "/admin/regler/avvik#P5"), ("unplaced",)),
+    Rule("4.4", 4, "Arbeidsbord og Fleksibel", "avveies", _stations, ("Grunnbemanning", "/admin/bemanning#bord"),
+         ("bord_over",)),
     # 5 -- rotation
     Rule("5.1", 5, "Når det rulleres", "info", _times, ("Rullering", "/admin/regler/rullering")),
     Rule("5.2", 5, "Hvem som rullerer", "absolutt", _swap, ("Rullering", "/admin/regler/rullering"), ("move",)),
@@ -434,7 +447,8 @@ LADDER = [
     ("excess", "En time med én for mye"),
     ("ansvar_holder", "Enda en person får ansvarsvakten samme dag"),
     ("target", "En tung økt over målet per uke"),
-    ("unplaced", "En halv vakt uten plassering"),
+    ("bord_over", "En time med flere på Arbeidsbord enn det er arbeidsstasjoner"),
+    ("unplaced", "En halv vakt i Fleksibel eller uten plassering"),
     ("ansvar_fallback", "Ansvarsvakten står på sin andre plass"),         # named from the settings below
     ("pool", "En ansatt flyttes via reserven ved rulleringen"),
     ("churn", "En ansatt flyttes fra forrige forslag"),
