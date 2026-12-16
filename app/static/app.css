@@ -1221,3 +1221,7 @@ button.pe-chip-btn:hover { box-shadow: 0 0 0 2px var(--accent-soft); }
 .pe-detail-table th { text-transform: none; letter-spacing: 0; background: none; color: var(--ink); font-size: 0.86rem; }
 .pe-detail-table tr + tr th, .pe-detail-table tr + tr td { border-top: 1px solid var(--line); }
 .pe-detail-table th { white-space: nowrap; }
+/* R35: one pane per chip */
+.pe-details { display: block; max-width: 60rem; }
+.pe-detail { border-top: 2px solid var(--accent); }
+button.pe-chip-btn.open { box-shadow: 0 0 0 2px var(--accent); }

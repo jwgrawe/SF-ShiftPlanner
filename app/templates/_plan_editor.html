@@ -35,7 +35,7 @@
   {% if summary or rest %}
   <section class="pe-attention{% if rest|selectattr('level', 'equalto', 'alert')|list %} has-alert{% endif %}">
     {% if summary %}
-      <div class="pe-summary"><span class="pe-att-h">Planen <span class="pe-att-hint">– klikk for detaljer</span></span>
+      <div class="pe-summary"><span class="pe-att-h">Planen <span class="pe-att-hint">– klikk på en av dem for detaljer</span></span>
         <ul>{% for p in summary.parts %}<li><button type="button" class="pe-chip-btn {{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}"
             data-detail="{{ p.key }}" title="{{ p.tip }}" aria-expanded="false" aria-controls="pe-details">{{ p.text }}</button></li>{% endfor %}</ul>
         <div class="pe-details" id="pe-details" hidden>

@@ -32,8 +32,7 @@
       .then(function (r) { return r.json(); })
       .then(function (res) {
         wrap.innerHTML = res.html;
-        try { if (sessionStorage.getItem("pe-details")) { var d = wrap.querySelector("#pe-details"); if (d) d.hidden = false; } }
-        catch (err) { /* private window */ }
+        try { var k = sessionStorage.getItem("pe-details"); if (k) showDetail(k); } catch (err) { /* private window */ }
         wrap.classList.remove("pe-busy");
         showToast(res.message, res.ok, res.ok && after ? after() : null);
       })
@@ -43,18 +42,26 @@
       });
   }
 
-  // ---- «Planen»: a click on a chip opens the details of all of them (R34)
+  // ---- «Planen»: each chip opens its own pane of cases (R35); a second click, or
+  // another chip, closes it – one pane at a time fits a normal window
+  function showDetail(key) {
+    var box = wrap.querySelector("#pe-details");
+    if (!box) return;
+    var shown = false;
+    box.querySelectorAll(".pe-detail").forEach(function (d) {
+      var on = d.dataset.detail === key; d.hidden = !on; shown = shown || on;
+    });
+    box.hidden = !shown;
+    wrap.querySelectorAll("button.pe-chip-btn").forEach(function (b) {
+      var on = shown && b.dataset.detail === key;
+      b.setAttribute("aria-expanded", on ? "true" : "false"); b.classList.toggle("open", on);
+    });
+    try { sessionStorage.setItem("pe-details", shown ? key : ""); } catch (err) { /* private window */ }
+  }
   wrap.addEventListener("click", function (e) {
     var chip = e.target.closest("button.pe-chip-btn");
     if (!chip) return;
-    var box = wrap.querySelector("#pe-details"), open = box.hidden;
-    box.hidden = !open;
-    wrap.querySelectorAll("button.pe-chip-btn").forEach(function (b) { b.setAttribute("aria-expanded", open ? "true" : "false"); });
-    if (open) {
-      var target = box.querySelector('.pe-detail[data-detail="' + chip.dataset.detail + '"]');
-      box.querySelectorAll(".pe-detail").forEach(function (d) { d.classList.toggle("current", d === target); });
-    }
-    try { sessionStorage.setItem("pe-details", open ? "1" : ""); } catch (err) { /* private window */ }
+    showDetail(chip.getAttribute("aria-expanded") === "true" ? "" : chip.dataset.detail);
   });
 
   // ---- toolbar
