@@ -13,7 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from app import db, demo, domain, editor, evaluate, importer, planner, plangrid, problem, service  # noqa: E402
+from app import checks, db, demo, domain, editor, evaluate, importer, planner, plangrid, problem, service  # noqa: E402
 
 
 class UtpostTest(unittest.TestCase):
@@ -114,6 +114,48 @@ class UtpostTest(unittest.TestCase):
         self.assertEqual([tuple(r) for r in rows], [("utpost_kop_barn", "09:00", "16:00")])
         editor.place_utpost(self.conn, self.day, someone, "utpost-pool")       # back to the pool
         self.assertEqual({row for row, _ in self.cells_of(plangrid.build(self.conn, self.day), someone)}, {"utpost-pool"})
+
+    def test_an_utpost_shift_can_be_put_in_a_department_row_and_the_planner_counts_it(self):
+        """R38: now and then someone on an utpost shift helps in the department."""
+        someone = self.someone_on(planner.plan_structure(self.conn)["remainder"])
+        with self.conn:
+            self.conn.execute("UPDATE roster SET shift_code = 'U16' WHERE date = ? AND employee_id = ?",
+                              (self.day.isoformat(), someone))
+        planner.suggest_day(self.conn, self.day)
+        spans = plangrid.spans_of(self.conn, self.day, someone)
+        self.assertEqual(len(spans), 2)                                     # 09–11 and 11–16
+        first, second = sorted(spans, key=lambda k: spans[k][0])
+        editor.move(self.conn, self.day, someone, first, "ren_kontrollsone")
+        cells = self.cells_of(plangrid.build(self.conn, self.day), someone)
+        self.assertEqual(set(cells), {("ren_kontrollsone", first), ("utpost-pool", second)})
+        # «Nytt forslag» keeps it, counts it and doesn't place the rest of the shift
+        day = problem.build(self.conn, self.day)
+        self.assertEqual([h.key for h in day.halves_of(someone)], [(someone, 0)])
+        self.assertIn((someone, 0), day.locked)
+        self.assertNotIn(someone, day.ansvar_people)
+        planner.suggest_day(self.conn, self.day)
+        rows = self.conn.execute("SELECT function_id, start, end, locked FROM assignments WHERE plan_date = ? "
+                                 "AND employee_id = ?", (self.day.isoformat(), someone)).fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("ren_kontrollsone", "09:00", "11:00", 1)])
+        self.assertFalse(planner.plan_out_of_date(self.conn, self.day))
+        self.assertFalse({f["kind"] for f in checks.day_checks(self.conn, self.day)} & {"off_duty", "shift_changed"})
+        # the whole shift there; then onto an utpost after all – the department rows go
+        editor.move(self.conn, self.day, someone, second, "ren_kontrollsone", whole=True)
+        self.assertEqual({row for row, _ in self.cells_of(plangrid.build(self.conn, self.day), someone)},
+                         {"ren_kontrollsone"})
+        editor.place_utpost(self.conn, self.day, someone, "utpost_kir_pol")
+        self.assertEqual({row for row, _ in self.cells_of(plangrid.build(self.conn, self.day), someone)},
+                         {"utpost_kir_pol"})
+        # from the utpost into a department row for one half: the utpost keeps the other
+        editor.move(self.conn, self.day, someone, second, "ren_kontrollsone")
+        rows = self.conn.execute("SELECT function_id, start, end FROM assignments WHERE plan_date = ? AND "
+                                 "employee_id = ? ORDER BY start", (self.day.isoformat(), someone)).fetchall()
+        self.assertEqual([tuple(r) for r in rows], [("utpost_kir_pol", "09:00", "11:00"),
+                                                    ("ren_kontrollsone", "11:00", "16:00")])
+        planner.suggest_day(self.conn, self.day)
+        rows2 = self.conn.execute("SELECT function_id, start, end FROM assignments WHERE plan_date = ? AND "
+                                  "employee_id = ? ORDER BY start", (self.day.isoformat(), someone)).fetchall()
+        self.assertEqual([tuple(r) for r in rows2], [tuple(r) for r in rows])
 
     def test_the_board_shows_the_phone_and_the_utpost_beside_the_plan(self):
         who = self.someone_on(planner.plan_structure(self.conn)["remainder"])

@@ -110,8 +110,8 @@
   function droppable(td) {
     if (!drag || !td) return false;
     var kind = td.dataset.kind;
-    if (drag.up) return kind === "utpost" || kind === "pool";
-    if (kind === "pool") return false;
+    if (kind === "pool") return drag.up;
+    if (drag.up && kind === "utpost") return true;       // (R38: and into a department row, by its shift group)
     return (td.dataset.cats || "").indexOf(" " + drag.cat + " ") >= 0;
   }
   wrap.addEventListener("dragend", function () {
@@ -132,7 +132,7 @@
     if (!droppable(td)) return;
     e.preventDefault();
     var d = drag, row = td.dataset.row, col = td.dataset.col;
-    if (d.up) {
+    if (d.up && (td.dataset.kind === "utpost" || td.dataset.kind === "pool")) {
       if (row !== d.from) send({ op: "utpost", ansatt: d.emp, rad: row });
       return;
     }
@@ -155,7 +155,7 @@
     var h = document.createElement("div"); h.className = "pe-mh";
     h.innerHTML = "<b></b> <small></small>"; h.querySelector("b").textContent = d.name + " → " + td.dataset.label;
     h.querySelector("small").textContent = d.hours; menu.appendChild(h);
-    item("☎ Kan tilkalles hit – blir der den står", function () {
+    item("☎ Kan tilkalles hit – forblir i tildelt funksjon", function () {
       closeMenu(); send({ op: "tilkalling", ansatt: d.emp, utpost: td.dataset.fn });
     });
     item("Jobber her " + (td.dataset.colname === "FØR" ? "før" : "etter") + " rulleringen", function () {

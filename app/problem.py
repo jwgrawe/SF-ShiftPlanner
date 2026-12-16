@@ -139,6 +139,13 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
     date_str = date.isoformat()
     day_type = domain.day_kind(date)
     shifts = planner.day_shifts(conn, date)
+    utposts = frozenset(r["function_id"] for r in planner.utposts(conn))
+    # someone on an utpost shift that a manager put in a department row (R38): in
+    # the plan for those halves only – counted, kept, never placed by the planner
+    visiting = {e: s for e, s in planner.utpost_shifts(conn, date).items() if e not in shifts and conn.execute(
+        f"SELECT 1 FROM assignments WHERE plan_date = ? AND employee_id = ? AND locked = 1 AND function_id NOT IN "
+        f"({','.join('?' * len(utposts)) or 'NULL'})", (date_str, e, *utposts)).fetchone()}
+    shifts = {**shifts, **visiting}
     planned = service.planned_categories(conn, date)
     rotations = service.rotation_times(conn)
     eligibility = service.eligible_functions(conn, date)
@@ -153,7 +160,6 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
         a = _dt(date, r["start"])
         holes.setdefault(r["employee_id"], []).append((a, _dt(date, r["end"], after=a)))
     # time put on an utpost by hand (R37) is time away from the department's plan
-    utposts = frozenset(r["function_id"] for r in planner.utposts(conn))
     for r in conn.execute(f"SELECT employee_id, start, end FROM assignments WHERE plan_date = ? AND function_id IN "
                           f"({','.join('?' * len(utposts)) or 'NULL'})", (date_str, *utposts)):
         a = _dt(date, r["start"])                 # read as the absences above: day groups only
@@ -179,8 +185,9 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
     # extra 07–19) doesn't widen it and hide «too many» (R37 sweep)
     from collections import Counter
     usual: dict = {}
-    for cat in {p.category for p in people.values()} - set(service.FILL_LAST):
-        spans = Counter((p.start, p.end) for p in people.values() if p.category == cat)
+    crew = [p for p in people.values() if p.id not in visiting]
+    for cat in {p.category for p in crew} - set(service.FILL_LAST):
+        spans = Counter((p.start, p.end) for p in crew if p.category == cat)
         usual[cat] = spans.most_common(1)[0][0]
     on_duty: dict = {}
     for cat, (a, b) in usual.items():
@@ -189,32 +196,6 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
             on_duty.setdefault(t, set()).add(cat)
             t += HOUR
     handover = frozenset(t for t, cats in on_duty.items() if len(cats) > 1)
-
-    first = min((h.start for h in halves), default=None)
-    last = max((h.end for h in halves), default=None)
-    slots = []
-    if first is not None:
-        t = first.replace(minute=0)
-        while t < last:
-            slots.append(t)
-            t += HOUR
-
-    # demand per slot; groups of posts with a shared number stay one entry
-    required, zone_total = planner.load_demand(conn, day_type)
-    groups = {r[0].split(";")[0]: frozenset(r[0].split(";")) for r in conn.execute(
-        "SELECT DISTINCT function_ids FROM staffing_demand WHERE row_type = 'function_group' AND day_type = ?",
-        (day_type,))}
-    demand = [(groups.get(f, frozenset([f])), {t: hours.get(t.hour, 0) for t in slots})
-              for f, hours in required.items() if any(hours.values())]
-    zone_min = {z: {t: hours.get(t.hour, 0) for t in slots} for z, hours in zone_total.items() if any(hours.values())}
-
-    roles = service.rotation_roles(conn)
-    side_a = frozenset(f for f, r in roles.items() if r == "roterer")
-    side_b = frozenset(f for f, r in roles.items() if r == "reserve")
-    shared = service.etter_behov(conn, date)
-    demand_posts = {f for posts, _ in demand for f in posts}
-    planned_posts = frozenset(demand_posts | set(structure["zone_fill"].values())
-                              | ({structure["remainder"]} if structure["remainder"] else set()))
 
     # Locked rows (R37 sweep): a half is locked to the place that holds most of
     # its hours, if that is at least half of them – so a lock survives a shift
@@ -243,6 +224,36 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
             (fn, table, src), hours = max(held[h.key].items(), key=lambda kv: kv[1])
             if hours >= h.hours / 2 - 1e-9:
                 locked[h.key] = (fn, table, src)
+    halves = [h for h in halves if h.person not in visiting or h.key in locked]   # the rest: their utpost time
+    for e in visiting:
+        if not any(h.person == e for h in halves):
+            people.pop(e, None)
+
+    first = min((h.start for h in halves), default=None)
+    last = max((h.end for h in halves), default=None)
+    slots = []
+    if first is not None:
+        t = first.replace(minute=0)
+        while t < last:
+            slots.append(t)
+            t += HOUR
+
+    # demand per slot; groups of posts with a shared number stay one entry
+    required, zone_total = planner.load_demand(conn, day_type)
+    groups = {r[0].split(";")[0]: frozenset(r[0].split(";")) for r in conn.execute(
+        "SELECT DISTINCT function_ids FROM staffing_demand WHERE row_type = 'function_group' AND day_type = ?",
+        (day_type,))}
+    demand = [(groups.get(f, frozenset([f])), {t: hours.get(t.hour, 0) for t in slots})
+              for f, hours in required.items() if any(hours.values())]
+    zone_min = {z: {t: hours.get(t.hour, 0) for t in slots} for z, hours in zone_total.items() if any(hours.values())}
+
+    roles = service.rotation_roles(conn)
+    side_a = frozenset(f for f, r in roles.items() if r == "roterer")
+    side_b = frozenset(f for f, r in roles.items() if r == "reserve")
+    shared = service.etter_behov(conn, date)
+    demand_posts = {f for posts, _ in demand for f in posts}
+    planned_posts = frozenset(demand_posts | set(structure["zone_fill"].values())
+                              | ({structure["remainder"]} if structure["remainder"] else set()))
 
     # heavy work (D110): this week's heavy days, and the exposure share over the window
     rules = exposure.settings(conn)
@@ -273,7 +284,7 @@ def build(conn: sqlite3.Connection, date: dt.date, fresh: bool = False) -> DayPr
     leads = ansvar_mod.lead_codes(conn)
     groups = service.ansvar_groups(conn)
     ansvar_people = frozenset(e for e in (ansvar_mod.eligible(conn) | {e for e, sh in shifts.items() if sh["code"] in leads})
-                              if e in people and (people[e].category in groups or people[e].lead))
+                              if e in people and e not in visiting and (people[e].category in groups or people[e].lead))
     lead_halves = [h for h in halves if people[h.person].lead]
     ansvar_slots = tuple(t for t in slots if not any(h.share(t) >= 0.99 for h in lead_halves))
 

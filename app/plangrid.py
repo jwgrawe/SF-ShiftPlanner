@@ -66,7 +66,7 @@ def person_spans(date: dt.date, shift: dict, rotations: dict) -> dict[str, tuple
 
 
 def spans_of(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> dict[str, tuple[dt.datetime, dt.datetime]]:
-    shift = planner.day_shifts(conn, date).get(employee_id)
+    shift = planner.day_shifts(conn, date).get(employee_id) or planner.utpost_shifts(conn, date).get(employee_id)
     return person_spans(date, shift, service.rotation_times(conn)) if shift else {}
 
 
@@ -101,7 +101,6 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         spans[e] = person_spans(date, s, rotations)
         hours[e] = f"{short(s['start'])}–{short(s['end'])}"
     utpost_fns = planner.utposts(conn)
-    utpost_ids = {f["function_id"] for f in utpost_fns}
     oncall = {r["employee_id"]: r["function_id"] for r in conn.execute(
         "SELECT employee_id, function_id FROM oncall WHERE plan_date = ?", (date.isoformat(),))}
     short_name = {f["function_id"]: f["short_name"] for f in utpost_fns}
@@ -151,12 +150,15 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
             "function_id": r["function_id"], "worktable_id": r["worktable_id"],
             "utpost": r["employee_id"] in ushifts, "oncall": short_name.get(oncall.get(r["employee_id"])),
         })
-    # the utpost people not yet on an utpost, and who can be called to one
-    on_utpost = {r["employee_id"] for r in rows if r["function_id"] in utpost_ids}
-    for e in sorted(set(ushifts) - on_utpost, key=lambda e: (ushifts[e]["start"], names.get(e, e).lower())):
+    # the utpost people where they aren't placed yet – on an utpost or, now and
+    # then, in a department row (R38) – and who can be called to one
+    covered = defaultdict(set)
+    for r in rows:
+        covered[r["employee_id"]] |= {c["key"] for c in columns_of(r)}
+    for e in sorted(ushifts, key=lambda e: (ushifts[e]["start"], names.get(e, e).lower())):
         s = ushifts[e]
         for c in columns:
-            if c["key"] in spans[e]:
+            if c["key"] in spans[e] and c["key"] not in covered[e]:
                 cells[("utpost-pool", c["key"])].append({
                     "assignment_id": None, "employee_id": e, "name": names.get(e, e), "hours": hours[e],
                     "ansvar": False, "locked": False, "start": s["start"], "end": s["end"],

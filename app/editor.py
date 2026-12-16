@@ -196,10 +196,24 @@ def move(conn: sqlite3.Connection, date: dt.date, employee_id: str, column_key: 
     name = _name(conn, employee_id)
     mine = plangrid.spans_of(conn, date, employee_id)
     targets = [c for c in columns.values() if c["key"] in mine] if whole else [column]
+    # someone on an utpost shift (R38) has no department rows to move: the half is
+    # written fresh, over whatever stood there (an utpost, or nothing – the pool)
+    fresh = employee_id not in planner.day_shifts(conn, date) and employee_id in planner.utpost_shifts(conn, date)
     with conn:
         _remember(conn, date, f"{name} til {label}{' (hele vakten)' if whole else ''}")
         moved = 0
-        for c in targets:
+        for c in targets if fresh else ():
+            if c["key"] not in mine:
+                continue
+            for seg in _segments(conn, date, employee_id, c):
+                conn.execute("DELETE FROM assignments WHERE assignment_id = ?", (seg["assignment_id"],))
+            lo, hi = mine[c["key"]]
+            conn.execute("INSERT INTO assignments (plan_date, employee_id, function_id, worktable_id, start, end, "
+                         "locked, source) VALUES (?, ?, ?, ?, ?, ?, 1, 'manuell')",
+                         (date.isoformat(), employee_id, function_id, worktable_id,
+                          lo.strftime("%H:%M"), hi.strftime("%H:%M")))
+            moved += 1
+        for c in () if fresh else targets:
             for seg in _segments(conn, date, employee_id, c):
                 conn.execute("UPDATE assignments SET function_id = ?, worktable_id = ?, locked = 1, source = 'manuell' "
                              "WHERE assignment_id = ?", (function_id, worktable_id, seg["assignment_id"]))
@@ -620,7 +634,7 @@ def add_extra(conn: sqlite3.Connection, date: dt.date, employee_id: str = "", fi
                               for x, y in sorted(spans.values())])
             planner.plan_ansvar(conn, date)          # an extra may close a gap in the ansvarsvakt
         _touched(conn, date)
-    where = ("står i Fleksibel – dra personen dit den trengs" if planned
+    where = ("står i Fleksibel – dra personen dit de trengs" if planned
              else "kommer med når planen for dagen lages" if spans
              else "står på vaktlisten (vaktgruppen planlegges ikke i rutenettet)")
     return (f"{who}. {name} er på jobb {plangrid.short(a)}–{plangrid.short(b)} og {where}. "
@@ -669,7 +683,7 @@ def set_oncall(conn: sqlite3.Connection, date: dt.date, employee_id: str, functi
             _remember(conn, date, f"{name} kan tilkalles til {fn['name']}")
             conn.execute("INSERT OR REPLACE INTO oncall (plan_date, employee_id, function_id) VALUES (?, ?, ?)",
                          (date.isoformat(), employee_id, function_id))
-            text = f"{name} står der den står, og kan tilkalles til {fn['name']} (☎)."
+            text = f"{name} forblir i tildelt funksjon og kan tilkalles til {fn['name']} (☎)."
         else:
             _remember(conn, date, f"{name} kan ikke lenger tilkalles")
             conn.execute("DELETE FROM oncall WHERE plan_date = ? AND employee_id = ?", (date.isoformat(), employee_id))
