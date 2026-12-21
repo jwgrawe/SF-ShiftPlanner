@@ -25,6 +25,17 @@
   }
   function hideToast() { toast.hidden = true; }
 
+  // R39: «Planen» is folded up by default; opened, it stays open while you edit (this tab)
+  function keepAttention() {
+    var box = wrap.querySelector("#pe-attention");
+    try { if (box && sessionStorage.getItem("pe-attention") === "1") box.open = true; } catch (err) { /* private window */ }
+  }
+  wrap.addEventListener("toggle", function (e) {
+    if (e.target.id !== "pe-attention") return;
+    try { sessionStorage.setItem("pe-attention", e.target.open ? "1" : ""); } catch (err) { /* private window */ }
+  }, true);
+  keepAttention();
+
   function send(fields, after) {
     var body = new URLSearchParams(fields); body.set("date", date());
     wrap.classList.add("pe-busy");
@@ -33,6 +44,7 @@
       .then(function (res) {
         wrap.innerHTML = res.html;
         try { var k = sessionStorage.getItem("pe-details"); if (k) showDetail(k); } catch (err) { /* private window */ }
+        keepAttention();
         wrap.classList.remove("pe-busy");
         showToast(res.message, res.ok, res.ok && after ? after() : null);
       })
@@ -94,12 +106,12 @@
     if (!chip) return;
     closeMenu();
     drag = { emp: chip.dataset.emp, col: chip.dataset.col, cat: chip.dataset.cat, name: chip.dataset.name,
-             can: chip.dataset.can, from: chip.closest("td").dataset.row, hours: chip.dataset.hours,
+             can: chip.dataset.can, from: chip.closest(".pe-cell").dataset.row, hours: chip.dataset.hours,
              up: chip.dataset.up === "1" };
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", chip.dataset.name);
     chip.classList.add("pe-dragging");
-    wrap.querySelectorAll("td.pe-cell").forEach(function (td) {
+    wrap.querySelectorAll(".pe-cell").forEach(function (td) {
       if (!droppable(td)) td.classList.add("pe-no");
       else if (td.dataset.kind !== "pool" && drag.can.indexOf(" " + td.dataset.fn + " ") < 0) td.classList.add("pe-nocomp");
       else td.classList.add("pe-ok");
@@ -117,10 +129,10 @@
   wrap.addEventListener("dragend", function () {
     drag = null;
     wrap.querySelectorAll(".pe-dragging").forEach(function (c) { c.classList.remove("pe-dragging"); });
-    wrap.querySelectorAll("td.pe-cell").forEach(function (td) { td.classList.remove("pe-no", "pe-ok", "pe-nocomp", "pe-over"); });
+    wrap.querySelectorAll(".pe-cell").forEach(function (td) { td.classList.remove("pe-no", "pe-ok", "pe-nocomp", "pe-over"); });
   });
   wrap.addEventListener("dragover", function (e) {
-    var td = e.target.closest("td.pe-cell");
+    var td = e.target.closest(".pe-cell");
     if (!droppable(td)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
@@ -128,7 +140,7 @@
     td.classList.add("pe-over");
   });
   wrap.addEventListener("drop", function (e) {
-    var td = e.target.closest("td.pe-cell");
+    var td = e.target.closest(".pe-cell");
     if (!droppable(td)) return;
     e.preventDefault();
     var d = drag, row = td.dataset.row, col = td.dataset.col;
@@ -158,11 +170,13 @@
     item("☎ Kan tilkalles hit – forblir i tildelt funksjon", function () {
       closeMenu(); send({ op: "tilkalling", ansatt: d.emp, utpost: td.dataset.fn });
     });
-    item("Jobber her " + (td.dataset.colname === "FØR" ? "før" : "etter") + " rulleringen", function () {
-      closeMenu(); send({ op: "flytt", ansatt: d.emp, kolonne: td.dataset.col, rad: td.dataset.row });
+    // R39: the utposter are a box beside the plan – the half is the one the person was dragged from
+    var col = td.dataset.col || d.col;
+    if (col) item("Jobber her " + (/:0$/.test(col) ? "før" : "etter") + " rulleringen", function () {
+      closeMenu(); send({ op: "flytt", ansatt: d.emp, kolonne: col, rad: td.dataset.row });
     });
     item("Jobber her hele vakten (" + d.hours + ")", function () {
-      closeMenu(); send({ op: "flytt", ansatt: d.emp, kolonne: td.dataset.col, rad: td.dataset.row, hele: "1" });
+      closeMenu(); send({ op: "flytt", ansatt: d.emp, kolonne: col || "", rad: td.dataset.row, hele: "1" });
     });
     item("Avbryt", closeMenu, "pe-mi-close");
     menu.hidden = false;
@@ -308,7 +322,7 @@
       item(chip.dataset.oncall ? "☎ Tilkalling (endre) …" : "☎ Kan tilkalles til utpost …",
            function () { calls.hidden = !calls.hidden; }, "pe-mi-open");
       ups.forEach(function (u) {
-        if (u.id === chip.closest("td").dataset.fn) return;
+        if (u.id === chip.closest(".pe-cell").dataset.fn) return;
         var b = document.createElement("button"); b.type = "button"; b.className = "pe-mi";
         b.textContent = (u.id === chip.dataset.oncall ? "✓ " : "") + u.name;
         b.onclick = function (ev) { ev.stopPropagation(); closeMenu(); send({ op: "tilkalling", ansatt: emp, utpost: u.id }); };

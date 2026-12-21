@@ -63,7 +63,17 @@ class FleksibelTest(unittest.TestCase):
         from tests.test_access import call
         status, _, body, _ = call("GET", f"/plan/dag?date={self.day}")
         self.assertEqual(status, 200)
-        self.assertLess(body.index('class="pg-zone adhoc"'), body.index("Uren sone"))
+        # R39: a strip of its own right above the plan's headings – not a zone
+        self.assertLess(body.index('class="pe-flex"'), body.index('class="pg-groups"'))
+        self.assertNotIn('class="pg-zone adhoc"', body)
+        self.assertIn('data-row="adhoc"', body)                          # still a place to drop people
+        # R39: «Planen og merknader» folded up – nothing is open until a manager asks
+        self.assertRegex(body, r'<details class="pe-attention[^"]*" id="pe-attention">')
+        # … and the «Ny person» part of «Legg til en ekstra» stays hidden until no one is found:
+        # its own «display: flex» must not override the hidden attribute
+        self.assertIn('id="pe-extra-new" hidden', body)
+        css = (Path(__file__).resolve().parent.parent / "app" / "static" / "app.css").read_text(encoding="utf-8")
+        self.assertIn("[hidden] { display: none !important; }", css)
         self.assertNotIn("dra dem dit de trengs", body)              # R37: managers know
         self.assertIn("fortsatt i Fleksibel", body)             # the confirm (tojson escapes «å»)
         self.assertTrue(service.fleksibel_people(self.conn, self.day))

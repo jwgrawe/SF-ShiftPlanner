@@ -34,8 +34,8 @@ display.
   and PersonID matching, download a fill-in form, the temps' standard set),
   *Vaktkoder* (the app's shift-code list: add, change, ignore or remove
   codes; unknown codes and deviations from the turnus are flagged),
-  *Tilgang* (administrators — Windows accounts, changed in root mode — and
-  the login method),
+  *Brukere og logg* (who is using the app, the name each Windows account
+  has in the log, and the folder check),
   *Planregler* (who swaps with whom at the rotation point, when each shift
   category rotates, the heavy-work numbers, and «Avvik og tiltak»: what the
   app does when something doesn't fit),
@@ -48,10 +48,10 @@ its own database, marked DEMO. Remaining in M2: PINs, and the real
 competency data (Q40). **`python run.py --tavle`** also opens the
 board in kiosk mode on the second screen, locked to the board (D120;
 `--tavle-x` sets where the second screen starts, default 1920).
-Everything except the board needs a login once an administrator exists —
-the Windows login is used, nothing to type (D121). **`python run.py
---rotadmin`** opens a one-time root session for adding administrators;
-**`python run.py --test-innlogging`** checks Windows sign-on on the PC.
+There is **no login** (D159): the Windows user who started the app is the
+user, and every change in the log carries that name. (The login of D121
+only gave a false sense of security – whoever can start the app can reach
+its files anyway – and may come back later.)
 
 ## Running the prototype
 
@@ -180,7 +180,7 @@ send the output to whoever maintains the app.
 | [docs/architecture-review.md](docs/architecture-review.md) | R29: why the structure changed – DayProblem → planner → evaluator, migrations, measuring quality |
 | [docs/fairness.md](docs/fairness.md) | Is the heavy-work measure right, and how fair is the planner over time? Research, risks, recommendations |
 | [docs/access-and-board.md](docs/access-and-board.md) | Keeping admin screens off the public board on one PC: recommended setup |
-| [docs/login.md](docs/login.md) | Login through the Windows login, root mode, what to check on the PC |
+| [docs/login.md](docs/login.md) | No login now (D159); the Windows login of D121, kept for if it comes back |
 | [docs/smart-card-login.md](docs/smart-card-login.md) | Earlier assessment: logging in with the Buypass ID card directly (fallback) |
 | [docs/contingency-rules.md](docs/contingency-rules.md) | Plan: every «when X, the app does Y» rule, which become settings and which stay fixed |
 | [docs/source-data-findings.md](docs/source-data-findings.md) | What the source workbooks contain, how they were restructured, and how each flag got resolved |

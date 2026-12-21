@@ -190,6 +190,9 @@ def move(conn: sqlite3.Connection, date: dt.date, employee_id: str, column_key: 
     """Put the person on another row – in this half of the shift, or the whole shift."""
     columns = _columns(conn, date)
     column = columns.get(column_key)
+    if column is None and whole:                  # from the utposter box (R39): no column, the whole shift
+        mine = plangrid.spans_of(conn, date, employee_id)
+        column = next((c for c in columns.values() if c["key"] in mine), None)
     if column is None:
         raise EditError("Ukjent kolonne.")
     function_id, worktable_id, label = _row_target(conn, row_id)
@@ -225,7 +228,7 @@ def move(conn: sqlite3.Connection, date: dt.date, employee_id: str, column_key: 
         _touched(conn, date)
     span = mine.get(column["key"])
     half = "" if whole or not span or len(mine) < 2 else f" ({plangrid.short(span[0])}–{plangrid.short(span[1])})"
-    return f"{name} er flyttet til {label}{half}."
+    return f"{name} er flyttet til {label.rstrip('.') if not half else label}{half}."
 
 
 def swap(conn: sqlite3.Connection, date: dt.date, first: str, second: str) -> str:
@@ -667,7 +670,7 @@ def place_utpost(conn: sqlite3.Connection, date: dt.date, employee_id: str, targ
                          "VALUES (?, ?, ?, ?, ?, 1, 'manuell')",
                          (date.isoformat(), employee_id, target, shift["start"], shift["end"]))
         _touched(conn, date)
-    return f"{name} er satt på {label}."
+    return f"{name} er satt på {label.rstrip('.')}."
 
 
 def set_oncall(conn: sqlite3.Connection, date: dt.date, employee_id: str, function_id: str) -> str:

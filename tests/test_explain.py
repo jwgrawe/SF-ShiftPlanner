@@ -75,6 +75,8 @@ class ExplainTest(unittest.TestCase):
             for line in part["lines"]:
                 self.assertTrue(line["what"] and line["when"].startswith("kl. "), line)
         self.assertNotIn("ble stående", " ".join(p["text"] for p in s["parts"]))
+        stay = [p["text"] for p in s["parts"] if p["key"] == "stay"]
+        self.assertTrue(all(t.endswith(" rullerer ikke") for t in stay), stay)   # R39: present tense
         self.assertIsNone(explain.summary(self.conn, self.day + dt.timedelta(days=60)))
 
     def test_a_fresh_plan_ignores_the_old_one_but_keeps_locks(self):

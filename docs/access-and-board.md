@@ -3,7 +3,8 @@
 Recommendation, round 13 (2026-11-12). **Round 14:** layers 1 and 2 are built
 (D120: `python run.py --tavle`, and the board lock). **Round 15:** layer 3 is
 built as a login through the Windows login (D121, [login.md](login.md)), one
-account per manager, managed in root mode.
+account per manager, managed in root mode. **Round 39 (D159):** the login is
+switched off again – the board lock (layers 1 and 2) stays.
 
 ## The situation
 

@@ -174,13 +174,39 @@ class UtpostTest(unittest.TestCase):
         self.assertEqual([(f["function_name"], [p["display_name"] for p in f["people"]]) for f in utpost["functions"]],
                          [("Kir. Pol.", [name])])
 
-    def test_the_editor_shows_the_utposter_under_fleksibel(self):
+    def test_the_editor_shows_the_utposter_in_a_box_beside_the_plan(self):
+        """R39: not rows in the plan – a box to the right, every utpost a place to drop someone."""
         from tests.test_access import call
+        who = self.someone_on(planner.plan_structure(self.conn)["remainder"])
+        editor.set_oncall(self.conn, self.day, who, "utpost_kir_pol")
         status, _, body, _ = call("GET", f"/plan/dag?date={self.day}")
         self.assertEqual(status, 200)
-        self.assertLess(body.index('class="pg-zone adhoc"'), body.index('class="pg-zone utpost"'))
-        self.assertLess(body.index('class="pg-zone utpost"'), body.index('class="pg-zone uren"'))
-        self.assertIn('data-kind="utpost"', body)
+        self.assertNotIn('class="pg-zone utpost"', body)
+        box = body[body.index('class="pg-box pe-upbox"'):]
+        self.assertGreater(body.index('class="pg-box pe-upbox"'), body.index('class="pg-zone uren"'))
+        for f in planner.utposts(self.conn):                             # all three, even the empty ones
+            self.assertIn(f'data-row="{f["function_id"]}"', box)
+        self.assertIn('data-kind="utpost"', box)
+        self.assertIn("pe-callchip", box)                               # ☎ shown there, with its ×
+        g = plangrid.build(self.conn, self.day)
+        kir = next(u for u in g["utpost_box"] if u["function_id"] == "utpost_kir_pol")
+        self.assertEqual([p["employee_id"] for p in kir["oncall"]], [who])
+
+    def test_a_half_on_an_utpost_shows_its_own_hours_in_the_box(self):
+        who = self.someone_on(planner.plan_structure(self.conn)["remainder"])
+        spans = plangrid.spans_of(self.conn, self.day, who)
+        first = min(spans, key=lambda k: spans[k][0])
+        editor.move(self.conn, self.day, who, first, "utpost_gastrolab")
+        g = plangrid.build(self.conn, self.day)
+        there = next(u for u in g["utpost_box"] if u["function_id"] == "utpost_gastrolab")["people"]
+        a, b = spans[first]
+        self.assertEqual([(p["employee_id"], p["stint"]) for p in there],
+                         [(who, f"{plangrid.short(a)}–{plangrid.short(b)}")])
+        # and from the box (no column) to another utpost for the whole shift
+        editor.move(self.conn, self.day, who, "", "utpost_kop_barn", whole=True)
+        rows = {r[0] for r in self.conn.execute("SELECT function_id FROM assignments WHERE plan_date = ? AND "
+                                                "employee_id = ?", (self.day.isoformat(), who))}
+        self.assertEqual(rows, {"utpost_kop_barn"})
 
 
 if __name__ == "__main__":

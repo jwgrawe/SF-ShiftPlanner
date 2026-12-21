@@ -1,4 +1,16 @@
-# Login and access (D121)
+# Login and access (D121) – switched off (D159)
+
+> **Round 39 (2026-12-21): there is no login any more.** The owner decided
+> the login only gave a false sense of security – whoever runs the app on
+> the PC can reach its files and database anyway – and cost time. The app
+> now trusts the Windows user who started it: that account is the user, and
+> every change in the log carries its name (from *Administrasjon → Brukere og
+> logg*, where a Windows account gets the name to show; otherwise the user
+> name). No login page, no root mode (`--rotadmin` is accepted and ignored),
+> no browser sign-on (`app/winauth.py` is removed; it is in the git history).
+> The list of names is the `admins` table from below, so names given then
+> still apply. The rest of this page describes the login as it was, for if it
+> comes back.
 
 Built in round 15 (2026-11-13). Replaces the card-login plan in
 [smart-card-login.md](smart-card-login.md): since everyone is always logged

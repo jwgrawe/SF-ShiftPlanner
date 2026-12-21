@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
-from app import ansvar, applog, auth, checks, editor, optimiser, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, workload, service, shift_codes, winauth
+from app import ansvar, applog, auth, checks, editor, optimiser, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, workload, service, shift_codes
 from app.hr_export import Rejected
 
 TZ = domain.TZ
@@ -42,7 +42,6 @@ TEMPLATES.env.globals["static_version"] = max(
     (int(p.stat().st_mtime) for p in _STATIC.glob("*.*")), default=0)
 TEMPLATES.env.globals["is_demo"] = db.is_demo
 TEMPLATES.env.globals["current_user"] = lambda: CURRENT_USER.get()
-TEMPLATES.env.globals["access_open"] = lambda: not db.is_demo() and not _access_set_up()
 TEMPLATES.env.globals["kind_label"] = hr_import.kind_label
 # Where a notice from the import is dealt with, by its kind.
 TEMPLATES.env.globals["finding_links"] = {
@@ -81,20 +80,9 @@ app.mount(
 
 
 # --------------------------------------------------------------------------
-# Login (D121). Middleware defined first runs innermost: the board lock
-# (below) is checked before this gate.
+# Who is using the app (D159): no login – the Windows user who started the app,
+# with the name from «Brukere og logg», so every change in the log says who.
 CURRENT_USER: "contextvars.ContextVar[dict | None]" = contextvars.ContextVar("user", default=None)
-
-
-def _access_set_up() -> bool:
-    try:
-        conn = db.get_conn()
-        try:
-            return auth.is_set_up(conn)
-        finally:
-            conn.close()
-    except sqlite3.OperationalError:             # first start: tables not made yet
-        return False
 
 
 def _safe_next(target: str | None) -> str:
@@ -103,108 +91,40 @@ def _safe_next(target: str | None) -> str:
 
 
 @app.middleware("http")
-async def login_gate(request: Request, call_next):
-    applog.CURRENT_USER.set(None)
-    CURRENT_USER.set(None)
-    if db.is_demo():                              # the demo needs no login
-        CURRENT_USER.set(auth.DEMO_USER)
-        applog.CURRENT_USER.set(auth.DEMO_USER["name"])
-        return await call_next(request)
-    user = auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
-    if user:
-        CURRENT_USER.set(user)
-        applog.CURRENT_USER.set(user["name"])
-        return await call_next(request)
-    path = request.url.path
-    if auth.is_public(path) or not _access_set_up():
-        return await call_next(request)
-    if request.method == "GET":
-        target = path + (f"?{request.url.query}" if request.url.query else "")
-    else:                                         # a form after the session ran out: back to its page
-        referer = request.headers.get("referer", "")
-        target = "/" + referer.split("/", 3)[3] if referer.count("/") >= 3 else "/"
-    return RedirectResponse(f"/logginn?neste={quote(_safe_next(target))}", status_code=303)
-
-
-def _login_page(request: Request, state: str, message: str = "", status: int = 200,
-                headers: dict | None = None, neste: str = "/"):
-    return TEMPLATES.TemplateResponse(request, "login.html", {"state": state, "message": message,
-                                      "neste": neste}, status_code=status, headers=headers)
-
-
-@app.get("/logginn", response_class=HTMLResponse)
-async def login_page(request: Request, neste: str | None = None):
-    """Single sign-on with the Windows login (or the app's Windows user,
-    method «prosess»); then a session cookie for this browser."""
-    neste = _safe_next(neste)
-    if db.is_demo():
-        return RedirectResponse(neste, status_code=303)
-    conn = get_conn()
-    try:
-        if not auth.is_set_up(conn):
-            return _login_page(request, "ikke_oppsatt", neste=neste)
-        if auth.method(conn) == "prosess":
-            token, message = auth.login(conn, auth.process_account())
-            out = None
-        else:
-            header = request.headers.get("authorization", "")
-            if not header.lower().startswith("negotiate "):
-                # Ask the browser to prove the Windows login. A browser that
-                # does so never shows this page; one that doesn't, does.
-                return _login_page(request, "venter", status=401, neste=neste,
-                                   headers={"WWW-Authenticate": "Negotiate"})
-            client = request.client
-            try:
-                done, out, user = winauth.handshakes().step(
-                    (client.host, client.port) if client else ("?", 0), header[len("negotiate "):])
-            except winauth.AuthError as error:
-                return _login_page(request, "feil", str(error), status=403, neste=neste)
-            if not done:
-                return _login_page(request, "venter", status=401, neste=neste,
-                                   headers={"WWW-Authenticate": f"Negotiate {out}" if out else "Negotiate"})
-            token, message = auth.login(conn, user)
-    finally:
-        conn.close()
-    if token is None:
-        return _login_page(request, "nekt", message, status=403, neste=neste)
-    response = RedirectResponse(neste, status_code=303)
-    if out:
-        response.headers["WWW-Authenticate"] = f"Negotiate {out}"
-    response.set_cookie(auth.SESSION_COOKIE, token, httponly=True, samesite="strict")
-    return response
-
-
-@app.get("/loggut", response_class=HTMLResponse)
-def logout(request: Request):
-    user = auth.session_user(request.cookies.get(auth.SESSION_COOKIE))
-    auth.end_session(request.cookies.get(auth.SESSION_COOKIE))
-    if user:
-        applog.CURRENT_USER.set(user["name"])
-        conn = get_conn()
+async def who_is_it(request: Request, call_next):
+    if db.is_demo():                              # the demo: «Demo»
+        user = auth.DEMO_USER
+    elif request.url.path.startswith("/static/"):
+        user = auth.current_user()
+    else:
         try:
-            applog.write(conn, "tilgang", f"{user['name']} logget ut.")
+            conn = db.get_conn()
+        except sqlite3.OperationalError:
+            conn = None
+        try:
+            user = auth.current_user(conn)
         finally:
-            conn.close()
-    response = _login_page(request, "utlogget")
-    response.delete_cookie(auth.SESSION_COOKIE)
-    return response
+            if conn is not None:
+                conn.close()
+    CURRENT_USER.set(user)
+    applog.CURRENT_USER.set(user["name"])
+    return await call_next(request)
 
 
-@app.get("/rot", response_class=HTMLResponse)
-def root_mode(request: Request, nokkel: str | None = None):
-    """The one-time key from `python run.py --rotadmin` → this browser is root."""
-    token = auth.use_root_key(nokkel)
-    if token is None:
-        return _login_page(request, "rot_feil", status=403)
-    applog.CURRENT_USER.set(auth.ROOT_USER["name"])
-    conn = get_conn()
-    try:
-        applog.write(conn, "tilgang", "Rotmodus åpnet (python run.py --rotadmin).")
-    finally:
-        conn.close()
-    response = RedirectResponse("/admin/tilgang", status_code=303)
-    response.set_cookie(auth.SESSION_COOKIE, token, httponly=True, samesite="strict")
-    return response
+# Old addresses from the login era (bookmarks, an open tab): straight on.
+@app.get("/logginn")
+def login_page(neste: str | None = None):
+    return RedirectResponse(_safe_next(neste), status_code=303)
+
+
+@app.get("/loggut")
+def logout():
+    return RedirectResponse("/", status_code=303)
+
+
+@app.get("/rot")
+def root_mode():
+    return RedirectResponse("/admin/tilgang", status_code=303)
 
 
 # --------------------------------------------------------------------------
@@ -1196,19 +1116,15 @@ def admin_access(request: Request):
     conn = get_conn()
     try:
         return admin_page(request, conn, "tilgang", "admin_access.html", {
-            "admins": auth.admins(conn), "method": auth.method(conn), "methods": auth.METHODS,
-            "is_root": (CURRENT_USER.get() or {}).get("role") == "root",
-            "process_account": auth.process_account(), "log": applog.entries(conn, "tilgang"),
+            "users": auth.users(conn), "me": auth.current_user(conn),
+            "log": applog.entries(conn, "tilgang"),
             "folders": folder_check.status(db.REPO_ROOT, db.DATA_DIR),
         })
     finally:
         conn.close()
 
 
-def _root_action(action) -> RedirectResponse:
-    if (CURRENT_USER.get() or {}).get("role") != "root":
-        return back("/admin/tilgang", "Administratorer endres bare i rotmodus: start appen med "
-                                      "python run.py --rotadmin.")
+def _users_action(action) -> RedirectResponse:
     conn = get_conn()
     try:
         try:
@@ -1223,20 +1139,13 @@ def _root_action(action) -> RedirectResponse:
 @app.post("/admin/tilgang/legg-til")
 async def admin_access_add(request: Request):
     form = await request.form()
-    return _root_action(lambda conn: auth.add_admin(conn, str(form.get("account", "")),
-                                                    str(form.get("name", "")), CURRENT_USER.get()))
+    return _users_action(lambda conn: auth.add_user(conn, str(form.get("account", "")), str(form.get("name", ""))))
 
 
 @app.post("/admin/tilgang/fjern")
 async def admin_access_remove(request: Request):
     form = await request.form()
-    return _root_action(lambda conn: auth.remove_admin(conn, str(form.get("account", ""))))
-
-
-@app.post("/admin/tilgang/metode")
-async def admin_access_method(request: Request):
-    form = await request.form()
-    return _root_action(lambda conn: auth.set_method(conn, str(form.get("method", ""))))
+    return _users_action(lambda conn: auth.remove_user(conn, str(form.get("account", ""))))
 
 
 @app.get("/admin/grunndata", response_class=HTMLResponse)

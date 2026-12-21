@@ -1,4 +1,10 @@
-# Security: what the login protects, and what it doesn't (D122)
+# Security: what protects the data (D122, D159)
+
+> **Round 39 (D159): the app has no login now.** Everything below about what
+> «the login» protects describes D121, which is switched off: the app's pages
+> are open to whoever uses the PC, the log still says who (the Windows user
+> who started the app). What protects the data is unchanged – Windows' folder
+> permissions – and the advice below about the folder stands.
 
 ## Short version
 

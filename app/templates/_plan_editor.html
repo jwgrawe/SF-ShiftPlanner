@@ -38,7 +38,12 @@
   {# R33: what needs attention first, full width above the plan #}
   {% set rest = checks|rejectattr('kind', 'equalto', 'ansvar_gap')|rejectattr('kind', 'equalto', 'draft')|list %}
   {% if summary or rest %}
-  <section class="pe-attention{% if rest|selectattr('level', 'equalto', 'alert')|list %} has-alert{% endif %}">
+  {% set alerts = rest|selectattr('level', 'equalto', 'alert')|list %}
+  {# R39: folded up by default – a line says what is inside; opened, it stays open while you edit #}
+  <details class="pe-attention{% if alerts %} has-alert{% endif %}" id="pe-attention">
+    <summary><span class="pe-att-h">Planen{% if rest %} og merknader{% endif %}</span>
+      {% set parts = summary.parts if summary else [] %}{% set issues = parts|rejectattr('ok')|list %}
+      <span class="pe-att-line">{% for p in (issues or parts) %}<span class="pe-att-dot is-{{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'warn') }}">{{ p.text }}</span>{% endfor %}{% if rest %}<span class="pe-att-dot is-{{ 'bad' if alerts else 'warn' }}">{{ rest|length }} trenger oppmerksomhet</span>{% endif %}</span></summary>
     {% if summary %}
       <div class="pe-summary"><span class="pe-att-h">Planen <span class="pe-att-hint">– klikk på en av dem for detaljer</span></span>
         <ul>{% for p in summary.parts %}<li><button type="button" class="pe-chip-btn {{ 'ok' if p.ok else ('bad' if p.ok is sameas false else 'note') }}"
@@ -64,31 +69,22 @@
         <ul class="warn-list">{% for f in rest %}<li class="{{ f.level }}">{{ f.text }}</li>{% endfor %}</ul>
       </div>
     {% endif %}
-  </section>
+  </details>
   {% endif %}
 
-  <div class="pe-layout">
-  {% if g.columns %}
-  <div class="pe-main">
-  <table class="pg pe-grid">
-    <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
-    <thead>
-      <tr class="pg-groups"><th></th>
-        {% for c in g.columns %}{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}
-          <th colspan="{{ g.columns|selectattr('group', 'equalto', c.group)|list|length }}" class="pg-group">{{ c.group }}</th>
-        {% endif %}{% endfor %}</tr>
-      <tr class="pg-halves"><th></th>
-        {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
-    </thead>
-    {# R36: «Fleksibel» first – the people to place – then (R37) the utposter, then the zones #}
-    {% set first = ['adhoc', 'utpost'] %}
-    {% for zone in (g.zones|selectattr('zone_id', 'equalto', 'adhoc')|list) + (g.zones|selectattr('zone_id', 'equalto', 'utpost')|list)
-                   + (g.zones|rejectattr('zone_id', 'in', first)|list) %}
-    <tbody class="pg-zone {{ zone.zone_id }}">
-      <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}</th>
-        {% for c in g.columns %}{% set zc = x.zone_counts.get(zone.zone_id ~ '|' ~ c.key) %}
-          <th class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
-        {% endfor %}</tr>
+  {% macro chip(p, c_key) %}{% set info = x.people.get(p.employee_id, {}) %}
+    {% if p.oncall_only %}
+    <div class="pg-p pe-callchip" data-emp="{{ p.employee_id }}" title="Står et annet sted, kan tilkalles hit">{{ phone() }}<b>{{ p.name }}</b> <small>{{ p.hours }}</small>
+      <button type="button" class="pe-callx" data-emp="{{ p.employee_id }}" title="Ikke lenger tilkalling" aria-label="Fjern tilkalling for {{ p.name }}">×</button></div>
+    {% else %}
+    <div class="pg-p pe-chip{% if p.ansvar %} pg-ansvar{% endif %}" draggable="true"
+         data-emp="{{ p.employee_id }}" data-col="{{ c_key }}" data-cat="{{ p.category }}"
+         data-name="{{ p.name }}" data-hours="{{ p.hours }}" data-locked="{{ 1 if info.locked else 0 }}"
+         data-up="{{ 1 if p.utpost else 0 }}" data-oncall="{{ x.oncall.get(p.employee_id, '') }}"
+         data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt – rullerer omtrent midt i vakten">M</span>{% endif %} <small>{% if p.stint %}{{ p.stint }}{% else %}{{ p.hours }}{% endif %}</small>{% if p.oncall %}<span class="pg-call" title="Kan tilkalles til {{ p.oncall }}">{{ phone() }}</span>{% endif %}{% if info.locked and not p.utpost %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
+    {% endif %}
+  {% endmacro %}
+  {% macro rows_of(zone) %}
       {% for row in zone.rows %}
       {% if row.section %}<tr class="pg-subhead"><th class="pg-label">{{ row.section }}</th>{% for c in g.columns %}<td class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}"></td>{% endfor %}</tr>{% endif %}
       <tr class="pg-row{% if row.highlight %} pg-hl{% endif %}{% if row.kind == 'bord' %} pg-bord{% if row.section_end %} pg-bord-end{% endif %}{% endif %}">
@@ -99,23 +95,47 @@
               data-row="{{ row.row_id }}" data-fn="{{ row.function_id }}" data-col="{{ c.key }}" data-cats=" {{ c.categories|join(' ') }} "
               data-label="{{ row.label }}" data-kind="{{ row.kind }}" data-colname="{{ c.half }}">
             {% if count %}<span class="pe-badge {{ count.state }}" title="{{ count.tip }}">{{ count.badge }}</span>{% endif %}
-            {% for p in people %}{% set info = x.people.get(p.employee_id, {}) %}
-              {% if p.oncall_only %}
-              <div class="pg-p pe-callchip" data-emp="{{ p.employee_id }}" title="Står et annet sted, kan tilkalles hit">{{ phone() }}<b>{{ p.name }}</b> <small>{{ p.hours }}</small>
-                <button type="button" class="pe-callx" data-emp="{{ p.employee_id }}" title="Ikke lenger tilkalling" aria-label="Fjern tilkalling for {{ p.name }}">×</button></div>
-              {% else %}
-              <div class="pg-p pe-chip{% if p.ansvar %} pg-ansvar{% endif %}" draggable="true"
-                   data-emp="{{ p.employee_id }}" data-col="{{ c.key }}" data-cat="{{ p.category }}"
-                   data-name="{{ p.name }}" data-hours="{{ p.hours }}" data-locked="{{ 1 if info.locked else 0 }}"
-                   data-up="{{ 1 if p.utpost else 0 }}" data-oncall="{{ x.oncall.get(p.employee_id, '') }}"
-                   data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt – rullerer omtrent midt i vakten">M</span>{% endif %} <small>{{ p.hours }}</small>{% if p.oncall %}<span class="pg-call" title="Kan tilkalles til {{ p.oncall }}">{{ phone() }}</span>{% endif %}{% if info.locked and not p.utpost %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
-              {% endif %}
-            {% endfor %}
+            {% for p in people %}{{ chip(p, c.key) }}{% endfor %}
             {% if not people and row.behov[c.key] %}<div class="pg-behov">etter behov</div>{% endif %}
           </td>
         {% endfor %}
       </tr>
       {% endfor %}
+  {% endmacro %}
+
+  <div class="pe-layout">
+  {% if g.columns %}
+  <div class="pe-main">
+  {# R39: Fleksibel – the people still to place – in its own strip right above the
+     plan, column by column under the same headings; not a zone #}
+  {% for zone in g.zones if zone.zone_id == 'adhoc' %}
+  <section class="pe-flex" aria-label="Fleksibel">
+    <h2 class="pe-flex-h">Fleksibel <span>dra dem inn i planen</span></h2>
+    <table class="pg pe-grid pe-flex-grid">
+      <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
+      <thead><tr class="pe-flex-cols"><th></th>{% for c in g.columns %}<th>{{ c.group|capitalize }} {{ c.half }}</th>{% endfor %}</tr></thead>
+      <tbody class="pe-flex-body">{{ rows_of(zone) }}</tbody>
+    </table>
+  </section>
+  {% endfor %}
+  <table class="pg pe-grid">
+    <colgroup><col class="pg-labelcol">{% for c in g.columns %}<col>{% endfor %}</colgroup>
+    <thead>
+      <tr class="pg-groups"><th></th>
+        {% for c in g.columns %}{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}
+          <th colspan="{{ g.columns|selectattr('group', 'equalto', c.group)|list|length }}" class="pg-group">{{ c.group }}</th>
+        {% endif %}{% endfor %}</tr>
+      <tr class="pg-halves"><th></th>
+        {% for c in g.columns %}<th class="{% if loop.first or c.group != g.columns[loop.index0 - 1].group %}pg-groupstart {% endif %}{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{{ c.half }}</th>{% endfor %}</tr>
+    </thead>
+    {# the zones; Fleksibel is above, the utposter in the box to the right (R39) #}
+    {% for zone in g.zones if zone.zone_id not in ('adhoc', 'utpost') %}
+    <tbody class="pg-zone {{ zone.zone_id }}">
+      <tr class="pg-zonehead pe-zonehead"><th>{{ zone.name }}</th>
+        {% for c in g.columns %}{% set zc = x.zone_counts.get(zone.zone_id ~ '|' ~ c.key) %}
+          <th class="{% if c.key.endswith(':1') %}pg-groupend{% endif %}">{% if zc %}<span class="pe-badge {{ zc.state }}" title="{{ zone.name }}: {{ zc.tip }}">{{ zc.badge }}</span>{% endif %}</th>
+        {% endfor %}</tr>
+      {{ rows_of(zone) }}
     </tbody>
     {% endfor %}
   </table>
@@ -124,6 +144,21 @@
 
   <aside class="pe-side">
     <section class="pg-box pe-why" id="pe-why" hidden></section>
+    {% if g.columns and g.utpost_box %}
+    {# R39: the utposter beside the plan – drop someone on one to place them there or mark ☎ #}
+    <section class="pg-box pe-upbox"><h2>Utposter <span>dra hit</span></h2>
+      {% set cats = g.columns|map(attribute='categories')|sum(start=[])|unique|join(' ') %}
+      {% for u in g.utpost_box %}
+      <div class="pe-cell pe-upcell" data-row="{{ u.function_id }}" data-fn="{{ u.function_id }}" data-col=""
+           data-cats=" {{ cats }} " data-label="{{ u.name }}" data-kind="utpost" data-colname="">
+        <h3>{{ u.name }}</h3>
+        {% for p in u.people %}{{ chip(p, '') }}{% endfor %}
+        {% for p in u.oncall %}{{ chip(p, '') }}{% endfor %}
+        {% if not u.people and not u.oncall %}<p class="muted small pe-upempty">Ingen</p>{% endif %}
+      </div>
+      {% endfor %}
+    </section>
+    {% endif %}
     {% set gaps = checks|selectattr('kind', 'equalto', 'ansvar_gap')|list %}
     {% if g.ansvar or gaps %}
     <section class="pg-box pg-ansvarbox"><h2>Ansvarsvakt</h2>

@@ -79,7 +79,7 @@ class RealModePagesTest(Sweep, unittest.TestCase):
             importer.import_seed(conn, people=False)
         conn.execute("PRAGMA foreign_keys = ON")
         conn.close()
-        auth._sessions.clear()
+        auth.forget()
 
     def tearDown(self):
         db.REAL_DB_PATH, hr_import.INBOX, mode, domain.local_now = self.saved

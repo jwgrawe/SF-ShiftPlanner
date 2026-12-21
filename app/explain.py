@@ -239,7 +239,7 @@ def summary(conn: sqlite3.Connection, date: dt.date) -> dict | None:
                       "note": "Timen ved vaktskiftet, når to vaktgrupper er på jobb samtidig, telles ikke."})
     if m["not_rotated"]:
         n = len(stay_lines) or m["not_rotated"]
-        parts.append({"key": "stay", "text": f"{n} rullerte ikke", "ok": None, "family": 5, "lines": stay_lines,
+        parts.append({"key": "stay", "text": f"{n} rullerer ikke", "ok": None, "family": 5, "lines": stay_lines,
                       "note": "Ble stående i uren sone etter rulleringspunktet i stedet for å bytte med reserven."})
     for part in parts:
         part["tip"] = "\n".join(" ".join(x for x in (l["what"], l["when"], l.get("detail", "")) if x)

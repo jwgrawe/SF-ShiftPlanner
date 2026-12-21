@@ -255,6 +255,21 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         utpost_side.append({"name": "Utpost ikke valgt", "people": [{"name": p["name"], "hours": p["hours"]}
                                                                    for p in loose], "oncall": []})
 
+    # -- the editor's utposter box (R39): every utpost, a place to drop people on,
+    # with who is there (and when, if not the whole shift) and who can be called
+    utpost_box = []
+    for f in utpost_fns:
+        there, calls = [], []
+        for p in people_in({f["function_id"]}):
+            if p.get("oncall_only"):
+                calls.append(p)
+                continue
+            mine = [r for r in rows if r["employee_id"] == p["employee_id"] and r["function_id"] == f["function_id"]]
+            spans_here = sorted(service._to_datetimes(date, r) for r in mine)
+            when = (f"{short(spans_here[0][0])}–{short(spans_here[-1][1])}" if spans_here else p["hours"])
+            there.append({**p, "stint": "" if when == p["hours"] else when})
+        utpost_box.append({"function_id": f["function_id"], "name": f["name"], "people": there, "oncall": calls})
+
     # -- outside the grid: night/weekend crew, utposter
     crew = service.unplaced_crew(conn, date)
     crew_holds = {}
@@ -280,7 +295,7 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         "published": status["status"] == "published",
         "has_plan": bool(rows) or service.plan_day_row(conn, date) is not None,
         "columns": columns, "zones": zones, "crew": crew_out, "utpost": utpost,
-        "fleksibel": fleksibel, "utpost_side": utpost_side,
+        "fleksibel": fleksibel, "utpost_side": utpost_side, "utpost_box": utpost_box,
         "ansvar": [{"name": names.get(e, e), "span": f"{short(a)}–{short(b)}"} for e, a, b in holds],
         "day_info": service.day_info(conn, date),
     }

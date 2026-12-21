@@ -37,7 +37,7 @@ the app from their own logins elsewhere (needs the app reachable on the network,
 (c) the manager's session is not locked, and the main screen is turned away/off: weakest, since
 anyone at the keyboard is that manager. To discuss with IT; nothing to build until chosen.
 
-**Q55 ✔ Windows sign-on on the PC.** `--test-innlogging` confirmed the Windows user (round 16).
+**Q55 ✔ Windows sign-on on the PC** *(moot since D159: no login).* `--test-innlogging` confirmed the Windows user (round 16).
 Remains: confirm that opening `http://localhost:8000` logs in without typing ([login.md](login.md)).
 
 ## Resolved (all rounds)

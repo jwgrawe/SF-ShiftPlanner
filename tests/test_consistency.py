@@ -45,7 +45,7 @@ class MissingTimesAgreeTest(unittest.TestCase):
             importer.import_seed(conn, people=False)
         conn.execute("PRAGMA foreign_keys = ON")
         conn.close()
-        auth._sessions.clear()
+        auth.forget()
         people = [("Hansen Kari", "Sterilforsyningstekniker", weekdays("D")),
                   ("Olsen Tor", "Sterilforsyningstekniker", weekdays("A"))]
         self.drop(fx.plan_name(EXPORTED), fx.plan_csv(people, MON, 4, EXPORTED))
