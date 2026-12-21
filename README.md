@@ -108,7 +108,9 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
    report them away, change their working hours for the day («Endre
    arbeidstid» – kept as an Endring i vaktlisten with the shift code kept,
    so it outlives imports; «Tilbake til arbeidstiden i vaktlisten» undoes
-   it) or lock/unlock them. While dragging, rows they lack
+   it) or lock/unlock them. On weekends and for the night crew – listed
+   beside the plan, not placed in the grid – the names have the same menu
+   (ansvarsvakt, away, working hours, on call). While dragging, rows they lack
    competency for turn red; small badges show too few (−1) or too many (+1)
    against Grunnbemanning; hovering a name lights the person up across the
    plan. **Fravær** is reported below the grid: who, from–to (quick buttons

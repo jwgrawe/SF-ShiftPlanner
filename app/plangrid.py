@@ -278,7 +278,10 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         crew_holds[p["employee_id"]] = holds_ansvar(p["employee_id"], a, b)
     crew_out = [{"name": p["name"], "hours": f"{short(p['start'])}–{short(p['end'])}",
                  "category": service.SHIFT_CATEGORY_LABELS.get(p["category"], p["category"]),
-                 "ansvar": crew_holds[p["employee_id"]]} for p in crew]
+                 "ansvar": crew_holds[p["employee_id"]],
+                 "oncall": short_name.get(oncall.get(p["employee_id"])),
+                 "employee_id": p["employee_id"], "shift_category": p["category"]}   # (the editor's menu – R42)
+                for p in crew]
     utpost = []
     for r in conn.execute(
             """SELECT r.employee_id, e.display_name, r.shift_code, COALESCE(r.start_override, s.start) AS start,
@@ -286,7 +289,8 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
                JOIN employees e ON e.employee_id = r.employee_id JOIN shift_codes s ON s.code = r.shift_code
                WHERE r.date = ? AND r.hold IS NULL AND s.utpost_code = 'yes'
                ORDER BY COALESCE(r.start_override, s.start), e.display_name""", (date.isoformat(),)):
-        utpost.append({"name": r["display_name"], "hours": f"{short(r['start'])}–{short(r['end'])}", "code": r["shift_code"]})
+        utpost.append({"name": r["display_name"], "hours": f"{short(r['start'])}–{short(r['end'])}", "code": r["shift_code"],
+                       "employee_id": r["employee_id"]})
 
     status = service.day_status(conn, date)
     return {

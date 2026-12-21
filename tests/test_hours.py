@@ -122,6 +122,48 @@ class DemoHoursTest(unittest.TestCase):
         self.conn = db.get_conn()
 
 
+class WeekendMenuTest(DemoHoursTest):
+    """R42: on a weekend (and for the night crew) nobody is in the grid – the
+    «på jobb i dag» list carries the same double-click menu."""
+    def setUp(self):
+        super().setUp()
+        self.day = dt.date.today() + dt.timedelta(days=9)
+        while self.day.weekday() != 5:
+            self.day += dt.timedelta(days=1)
+        planner.suggest_day(self.conn, self.day)
+        self.crew = sorted(planner.day_shifts(self.conn, self.day))
+
+    def test_the_weekend_list_has_chips_and_its_actions_work(self):
+        self.conn.close()
+        _, _, text, _ = call("GET", f"/plan/dag?date={self.day}")
+        self.assertIn('class="pe-chip pe-crewchip', text)
+        for eid in self.crew:
+            self.assertIn(f'data-emp="{eid}"', text)
+        self.conn = db.get_conn()
+        holder = self.conn.execute("SELECT employee_id FROM ansvar_assignments WHERE plan_date = ? ORDER BY start",
+                                   (self.day.isoformat(),)).fetchone()
+        other = next(e for e in self.crew if not holder or e != holder[0])
+        self.conn.close()
+        for fields in ({"op": "ansvar", "ansatt": other}, {"op": "arbeidstid", "ansatt": other, "fra": "", "til": "12"}):
+            body = urlencode({"date": self.day.isoformat(), **fields}).encode()
+            res = json.loads(call("POST", "/plan/dag/rutenett/endre", body=body)[2])
+            if fields["op"] == "ansvar":
+                self.assertTrue(res["ok"], res["message"])
+                self.assertIn("ansvarsvakt", res["message"])
+            else:
+                self.assertFalse(res["ok"])                    # no «fra»: refused, nothing changed
+        self.conn = db.get_conn()
+        self.assertTrue(self.conn.execute("SELECT 1 FROM ansvar_assignments WHERE plan_date = ? AND employee_id = ? "
+                                          "AND locked = 1", (self.day.isoformat(), other)).fetchone())
+
+    # (the weekday tests of the parent class don't apply here)
+    test_shorter_hours_cut_the_plan_and_keep_the_code = None
+    test_longer_hours_wait_in_fleksibel = None
+    test_undo_and_back_to_the_roster = None
+    test_bad_input_and_someone_off_duty_are_refused = None
+    test_the_editor_offers_it = None
+
+
 class RealHoursTest(RealModeBase):
     def setUp(self):
         super().setUp()

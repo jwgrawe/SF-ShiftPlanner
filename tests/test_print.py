@@ -164,7 +164,8 @@ class PrintSheetTest(unittest.TestCase):
         planner.suggest_day(self.conn, self.day)
         sheet = self.sheet()
         name = self.conn.execute("SELECT display_name FROM employees WHERE employee_id = ?", (someone,)).fetchone()[0]
-        self.assertIn({"name": name, "hours": "09–16", "code": "U16"}, sheet["utpost"])
+        shown = [{k: p[k] for k in ("name", "hours", "code")} for p in sheet["utpost"]]   # (the id is the editor's)
+        self.assertIn({"name": name, "hours": "09–16", "code": "U16"}, shown)
         where = {(z["zone_id"], r["row_id"]) for z, r, _, p in people_in(sheet) if p["employee_id"] == someone}
         self.assertEqual({r for _, r in where}, {"utpost-pool"})          # R37: waiting in «Fleksibel – utposter»
         self.assertEqual(sheet["utpost_side"][-1], {"name": "Utpost ikke valgt", "oncall": [],

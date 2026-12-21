@@ -170,12 +170,17 @@
     {% endif %}
     {% if g.crew %}
     <section class="pg-box"><h2>{% if g.columns %}Nattevakt{% else %}På jobb i dag{% endif %} <span>fordeles etter behov</span></h2>
-      <ul>{% for p in g.crew %}<li class="{% if p.ansvar %}pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}{% if g.columns and p.category != "Nattevakt" %} · {{ p.category }}{% endif %}</small></li>{% endfor %}</ul>
+      <ul>{% for p in g.crew %}<li class="pe-chip pe-crewchip{% if p.ansvar %} pg-ansvar{% endif %}" data-emp="{{ p.employee_id }}"
+          data-name="{{ p.name }}" data-hours="{{ p.hours }}" data-cat="{{ p.shift_category }}" data-crew="1" data-up="0"
+          data-locked="0" data-oncall="{{ x.oncall.get(p.employee_id, '') }}" title="Dobbeltklikk for valg"><b>{{ p.name }}</b> <small{% if work_hours.get(p.employee_id, {}).own %} class="pe-own-hours" title="Arbeidstiden er endret for hånd (endring i vaktlisten)"{% endif %}>{{ p.hours }}{% if g.columns and p.category != "Nattevakt" %} · {{ p.category }}{% endif %}</small>{% if p.oncall %}<span class="pg-call" title="Kan tilkalles til {{ p.oncall }}">{{ phone() }}</span>{% endif %}</li>{% endfor %}</ul>
+      <p class="muted small pe-hint">Dobbeltklikk et navn for å gjøre personen til ansvarsvakt, melde personen borte eller endre arbeidstiden.</p>
     </section>
     {% endif %}
     {% if g.utpost and not g.columns %}
     <section class="pg-box"><h2>Utposter</h2>
-      <ul>{% for p in g.utpost %}<li><b>{{ p.name }}</b> <small>{{ p.hours }}</small></li>{% endfor %}</ul>
+      <ul>{% for p in g.utpost %}<li class="pe-chip pe-crewchip" data-emp="{{ p.employee_id }}" data-name="{{ p.name }}"
+          data-hours="{{ p.hours }}" data-cat="" data-crew="1" data-up="1" data-locked="0" data-oncall=""
+          title="Dobbeltklikk for valg"><b>{{ p.name }}</b> <small{% if work_hours.get(p.employee_id, {}).own %} class="pe-own-hours"{% endif %}>{{ p.hours }}</small></li>{% endfor %}</ul>
     </section>
     {% endif %}
   </aside>

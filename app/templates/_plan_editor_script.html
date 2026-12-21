@@ -311,8 +311,9 @@
     h.innerHTML = "<b></b> <small></small>"; h.querySelector("b").textContent = name;
     h.querySelector("small").textContent = chip.dataset.hours; menu.appendChild(h);
     var up = chip.dataset.up === "1";
+    var crew = chip.dataset.crew === "1";       // R42: weekend/night list – on duty, not placed in the grid
     if (!up) {
-      item("Hvorfor står " + name + " her?", function () { closeMenu(); why(emp); });
+      if (!crew) item("Hvorfor står " + name + " her?", function () { closeMenu(); why(emp); });
       item("Gjør til ansvarsvakt (hele vakten)", function () { closeMenu(); send({ op: "ansvar", ansatt: emp }); });
     }
     if (!up) item("Meld borte …", function () { closeMenu(); awayFor(emp); });
@@ -340,12 +341,13 @@
       });
     }
     var ups = JSON.parse(document.getElementById("pe").dataset.utposts || "[]");
-    if (ups.length) {                                          // R37: ☎ on call to an utpost
+    if (ups.length && !(crew && up)) {                         // R37: ☎ on call to an utpost
       var calls = document.createElement("div"); calls.className = "pe-sub"; calls.hidden = true;
       item(chip.dataset.oncall ? "☎ Tilkalling (endre) …" : "☎ Kan tilkalles til utpost …",
            function () { calls.hidden = !calls.hidden; }, "pe-mi-open");
       ups.forEach(function (u) {
-        if (u.id === chip.closest(".pe-cell").dataset.fn) return;
+        var cell = chip.closest(".pe-cell");
+        if (cell && u.id === cell.dataset.fn) return;
         var b = document.createElement("button"); b.type = "button"; b.className = "pe-mi";
         b.textContent = (u.id === chip.dataset.oncall ? "✓ " : "") + u.name;
         b.onclick = function (ev) { ev.stopPropagation(); closeMenu(); send({ op: "tilkalling", ansatt: emp, utpost: u.id }); };
@@ -359,12 +361,12 @@
       }
       menu.appendChild(calls);
     }
-    if (!up) item(locked ? "Lås opp plasseringen" : "Lås plasseringen", function () {
+    if (!up && !crew) item(locked ? "Lås opp plasseringen" : "Lås plasseringen", function () {
       closeMenu(); send({ op: locked ? "laas-opp" : "laas", ansatt: emp });
     });
     var seen = {}, partners = [];
     wrap.querySelectorAll('.pe-chip[data-cat="' + chip.dataset.cat + '"]').forEach(function (c) {
-      if (!up && c.dataset.up !== "1" && c.dataset.emp !== emp && !seen[c.dataset.emp]) {
+      if (!up && !crew && c.dataset.up !== "1" && c.dataset.crew !== "1" && c.dataset.emp !== emp && !seen[c.dataset.emp]) {
         seen[c.dataset.emp] = 1;
         partners.push({ emp: c.dataset.emp, name: c.dataset.name, hours: c.dataset.hours });
       }
