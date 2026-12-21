@@ -145,6 +145,10 @@ CREATE TABLE IF NOT EXISTS weekday_rules (
 CREATE TABLE IF NOT EXISTS employees (
     employee_id TEXT PRIMARY KEY, source_label TEXT, first_name TEXT, last_name TEXT,
     display_name TEXT NOT NULL, works_at TEXT NOT NULL);
+-- Visningsnavn: the name shown on the board instead of the first name (R40, D160).
+-- Runtime data: never reloaded from the seed, kept across imports.
+CREATE TABLE IF NOT EXISTS employee_names (
+    employee_id TEXT PRIMARY KEY, preferred TEXT NOT NULL, set_at TEXT, set_by TEXT);
 CREATE TABLE IF NOT EXISTS employee_competencies (
     employee_id TEXT NOT NULL REFERENCES employees(employee_id),
     competency_id TEXT NOT NULL REFERENCES competency_types(competency_id),

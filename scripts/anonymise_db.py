@@ -22,8 +22,8 @@ rostered when, on which shift code, with which competencies, preferences and
 restrictions; the plans, the ansvarsvakt chains, the rules and numbers. What
 it drops or replaces:
 
-  - names, PersonID, employee ids  → «Ansatt 07», id anon007 (consistent across
-                                     every table, new on every run)
+  - names, visningsnavn, PersonID, → «Ansatt 07», id anon007 (consistent across
+    employee ids                     every table, new on every run)
   - job titles                     → «Stilling 03 (begrenset)» – the rule kept
   - absence types and notes,       → «Fravær», no notes
     leave/absence codes in the roster (the day is simply «not on duty»)
@@ -57,7 +57,7 @@ sys.path.insert(0, str(ROOT))
 # Tables emptied completely: free text, raw imports, histories, accounts.
 WIPE = ["import_log", "import_files", "import_rows", "import_cells", "import_legend", "import_findings",
         "competency_rows", "competency_aliases", "competency_imports", "admins", "plan_edits", "day_info",
-        "coverage_acks", "manual_shift_times"]
+        "coverage_acks", "manual_shift_times", "employee_names"]
 # Free-text columns set to NULL where they exist.
 BLANK = {"absences": ["note"], "assignments": ["note"], "plan_days": ["note"], "roster": ["raw"],
          "roster_overrides": ["note"], "roster_pending": ["raw"], "employee_preferences": ["note"],
@@ -85,7 +85,8 @@ def secrets(src: sqlite3.Connection) -> tuple[set[str], set[str]]:
                       r.get("person_id"), r.get("employee_id")]
     for table, cols in (("import_rows", ("full_name", "person_id")), ("competency_rows", ("full_name",)),
                         ("competency_aliases", ("alias", "full_name")), ("admins", ("account", "name")),
-                        ("roster", ("title",)), ("positions", ("title",))):
+                        ("roster", ("title",)), ("positions", ("title",)),
+                        ("employee_names", ("preferred",))):
         if table in tables(src):
             have = set(columns(src, table))
             for col in cols:

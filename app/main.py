@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import absences as absences_mod
+from app import names as names_mod
 from app import ansvar, applog, auth, checks, editor, optimiser, explain, plangrid, staffing, competency, contingency, db, domain, exposure, folder_check, hr_import, planner, printout, roster_changes, rulebook, rules, workload, service, shift_codes
 from app.hr_export import Rejected
 
@@ -48,7 +49,7 @@ TEMPLATES.env.globals["finding_links"] = {
     "vakttid": ("/import/ukjente", "Angi tid"),
     "vaktkode": ("/admin/vaktkoder", "Vaktkoder"),
     "stilling": ("/admin/stillinger", "Stillinger"),
-    "kompetanse": ("/admin/kompetanse", "Kompetanse"),
+    "kompetanse": ("/admin/kompetanse", "Ansatte og kompetanse"),
     "ukeplan": ("/import#dekning", "Dekning per uke"),
     "vakt": ("/import#utenfor", "Se vaktene"),
     "ukeplan_mangler": ("/import#dekning", "Dekning per uke"),
@@ -747,6 +748,21 @@ async def admin_competency_remove(request: Request):
     finally:
         conn.close()
     return back("/admin/kompetanse", "Kompetansen er fjernet.")
+
+
+@app.post("/admin/kompetanse/visningsnavn")
+async def admin_preferred_name(request: Request):
+    """Visningsnavn: the name shown on plans and the board instead of the first name (D160)."""
+    form = await request.form()
+    conn = get_conn()
+    try:
+        text = "" if form.get("fjern") else str(form.get("visningsnavn", ""))
+        message = names_mod.set_preferred(conn, str(form.get("employee_id", "")), text)
+    except names_mod.Invalid as exc:
+        message = str(exc)
+    finally:
+        conn.close()
+    return back("/admin/kompetanse", message)
 
 
 @app.post("/admin/kompetanse/last-opp")

@@ -1,7 +1,10 @@
 {% extends "admin_base.html" %}
 {% from "_macros.html" import log_panel %}
 {% block admin_content %}
-<p class="small intro">Hvem kan stå på hvilke funksjoner. <strong>Ja</strong> = kan plasseres,
+<p class="small intro">De ansatte: navnet som vises på planen, og hvem som kan stå på hvilke funksjoner.
+Klikk <span class="mx-rename-demo" aria-hidden="true">✎</span> ved et navn for å gi den ansatte et
+<strong>visningsnavn</strong> – brukes i stedet for fornavnet på planen, tavla og utskriften.
+Kompetanse: <strong>Ja</strong> = kan plasseres,
 <strong>Ukjent</strong> = må vurderes (plasseres ikke), tom = har ikke kompetansen.
 Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</kbd> / <kbd>U</kbd> /
 <kbd>N</kbd> setter verdi, <kbd>Mellomrom</kbd> bytter, <kbd>Ctrl</kbd>+<kbd>S</kbd> lagrer.</p>
@@ -57,6 +60,7 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
       <option value="unknown">Med «Ukjent»</option>
       {% if temps %}<option value="temp">Vikarer</option>{% endif %}
       <option value="changed">Ulagrede endringer</option>
+      <option value="preferred">Med visningsnavn</option>
     </select>
     {% if titles|length > 1 %}
     <select id="mx-title" aria-label="Stilling">
@@ -86,9 +90,14 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
     <tbody>
       {% for row in rows %}
         <tr data-name="{{ (row.full_name ~ ' ' ~ row.display)|lower }}" data-title="{{ row.title }}"
-            data-empty="{{ 1 if row.empty else 0 }}" data-unknown="{{ row.unknown }}" data-temp="{{ 1 if row.temp else 0 }}">
+            data-empty="{{ 1 if row.empty else 0 }}" data-unknown="{{ row.unknown }}" data-temp="{{ 1 if row.temp else 0 }}"
+            data-preferred="{{ 1 if row.preferred else 0 }}">
           <th class="mx-name" scope="row"{% if row.empty and not row.temp %} title="Ingen kompetanse registrert ennå"{% endif %}><span class="pn">{{ row.full_name }}</span>
-            <span class="muted small">{{ row.display }}{% if row.person_id %} · {{ row.person_id }}{% endif %}</span></th>
+            <span class="muted small"><span class="mx-board"{% if row.preferred %} title="Visningsnavn – fornavn i turnusen: {{ row.given }}"{% endif %}>{{ row.display }}</span>{% if row.person_id %} · {{ row.person_id }}{% endif %}
+            <button type="button" class="mx-rename{{ ' is-set' if row.preferred }}" data-eid="{{ row.employee_id }}"
+                    data-name="{{ row.full_name }}" data-given="{{ row.given }}" data-preferred="{{ row.preferred }}"
+                    data-display="{{ row.display }}" title="Visningsnavn"
+                    aria-label="Visningsnavn for {{ row.full_name }}">✎</button></span></th>
           <td class="mx-title">{% if row.temp %}<span class="badge draft" title="I ukeplanen, ikke i turnusen – bruker standardkompetansen om raden er tom">vikar</span>{% endif %}
             {{ row.title }}</td>
           {% for col in columns %}
@@ -138,7 +147,25 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
 </details>
 {% endif %}
 
-{{ log_panel(log, "Logg – kompetanse") }}
+{{ log_panel(log, "Logg – ansatte og kompetanse") }}
+
+<dialog class="modal" id="name-dialog" aria-labelledby="name-dialog-h">
+  <form method="post" action="/admin/kompetanse/visningsnavn" id="name-form">
+    <h2 id="name-dialog-h">Visningsnavn</h2>
+    <p class="small"><strong id="nd-name"></strong><br>
+      Fornavn i turnusen: <span id="nd-given"></span> · på planen nå: <span id="nd-display"></span></p>
+    <input type="hidden" name="employee_id" id="nd-eid">
+    <label for="nd-input">Visningsnavn <span class="muted small">(i stedet for fornavnet)</span></label>
+    <input type="text" name="visningsnavn" id="nd-input" maxlength="30" autocomplete="off">
+    <p class="muted small">Etternavnets forbokstav legges til som før, så navnene på planen fortsatt er unike.
+      La feltet stå tomt for å bruke fornavnet.</p>
+    <div class="actions">
+      <button class="btn" type="submit">Lagre</button>
+      <button class="btn secondary" type="submit" id="nd-clear" name="fjern" value="1">Fjern visningsnavnet</button>
+      <button class="btn secondary" type="button" id="nd-cancel">Avbryt</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog class="modal" id="confirm-standard">
   <h2>Endre standardkompetansen?</h2>
@@ -271,7 +298,8 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
       var ok = (!q || r.dataset.name.indexOf(q) !== -1)
         && (!t || r.dataset.title === t)
         && (!f || (f === "empty" && r.dataset.empty === "1") || (f === "unknown" && r.dataset.unknown !== "0")
-            || (f === "temp" && r.dataset.temp === "1") || (f === "changed" && changed));
+            || (f === "temp" && r.dataset.temp === "1") || (f === "changed" && changed)
+            || (f === "preferred" && r.dataset.preferred === "1"));
       r.hidden = !ok;
       if (ok) shown++;
     });
@@ -317,6 +345,27 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
     if (dirty) { e.preventDefault(); e.returnValue = ""; }
   });
 })();
+  // R40: the visningsnavn dialog – its own small form, outside the matrix.
+  (function () {
+    var dlg = document.getElementById("name-dialog");
+    if (!dlg || !dlg.showModal) return;
+    var input = document.getElementById("nd-input"), clear = document.getElementById("nd-clear");
+    document.querySelectorAll("button.mx-rename").forEach(function (b) {
+      b.addEventListener("click", function () {
+        document.getElementById("nd-eid").value = b.dataset.eid;
+        document.getElementById("nd-name").textContent = b.dataset.name;
+        document.getElementById("nd-given").textContent = b.dataset.given;
+        document.getElementById("nd-display").textContent = b.dataset.display;
+        input.value = b.dataset.preferred;
+        input.placeholder = b.dataset.given;
+        clear.hidden = !b.dataset.preferred;
+        dlg.showModal();
+        input.focus(); input.select();
+      });
+    });
+    clear.addEventListener("click", function () { input.value = ""; });
+    document.getElementById("nd-cancel").addEventListener("click", function () { dlg.close(); });
+  })();
   // R33: «Vis dem» in the notices above sets the filter.
   document.querySelectorAll("[data-show]").forEach(function (b) {
     b.addEventListener("click", function () {

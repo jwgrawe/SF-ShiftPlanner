@@ -29,8 +29,9 @@ display.
   is where changes on the floor are recorded (another shift, own times, not
   at work) — they win over turnus and ukeplan.
 - **`/admin`** — in tabs: *Innstillinger* (board palette, retention, the
-  full log), *Stillinger* (job-title rules), *Kompetanse* (the competency
-  matrix: edit in place, import from Excel or CSV with review, name linking
+  full log), *Stillinger* (job-title rules), *Ansatte og kompetanse* (each
+  employee's *visningsnavn* – a name shown on plans and the board instead of
+  the first name – and the competency matrix: edit in place, import from Excel or CSV with review, name linking
   and PersonID matching, download a fill-in form, the temps' standard set),
   *Vaktkoder* (the app's shift-code list: add, change, ignore or remove
   codes; unknown codes and deviations from the turnus are flagged),
@@ -85,7 +86,7 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
      newest wins);
    - **kompetansefil** (`.xlsx` or `.csv`, names first, one column per
      competency, ideally a PersonID column): it waits for review under
-     Administrasjon → Kompetanse, where names are linked and every change is
+     Administrasjon → Ansatte og kompetanse, where names are linked and every change is
      shown before anything is applied. Day-to-day, edit competencies right in
      that tab instead.
 2. That's it. The app picks files up within 30 seconds while it's open,

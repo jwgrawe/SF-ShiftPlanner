@@ -39,7 +39,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from app import applog, competency, contingency, db, domain, hr_export, planner
+from app import applog, competency, contingency, db, domain, hr_export, names, planner
 from app.hr_export import Rejected, norm
 
 INBOX = db.DATA_DIR / "import"
@@ -504,7 +504,7 @@ class Rebuild:
                 f"SELECT employee_id FROM employees WHERE origin = 'import' AND {PLACEHOLDER_SQL}").fetchall():
             conn.execute("SAVEPOINT placeholder")
             try:
-                for table in ("employee_competencies", "roster", "roster_pending"):
+                for table in ("employee_competencies", "roster", "roster_pending", "employee_names"):
                     conn.execute(f"DELETE FROM {table} WHERE employee_id = ?", (eid,))
                 conn.execute("DELETE FROM employees WHERE employee_id = ?", (eid,))
                 conn.execute("RELEASE placeholder")
@@ -1041,23 +1041,25 @@ class Rebuild:
 
 def display_names(conn: sqlite3.Connection) -> None:
     """Board names for imported people: «Fornavn E.», the surname prefix
-    lengthened until unique. The exports write names surname first (D82)."""
+    lengthened until unique. The exports write names surname first (D82).
+    Someone with a preferred name («visningsnavn», D160) has it in place of the first name."""
     people = list(conn.execute(
         "SELECT employee_id, full_name, person_id FROM employees WHERE origin = 'import'"))
     full = {r["employee_id"]: r["full_name"] for r in people}
     pids = {r["employee_id"]: r["person_id"] for r in people}
+    chosen = names.preferred(conn)
 
-    def parts(full: str) -> tuple[str, str]:
-        tokens = full.split()
+    def parts(eid: str) -> tuple[str, str]:
+        tokens = full[eid].split()
         if len(tokens) < 2:
-            return full, ""
-        return tokens[1], tokens[0]
+            return chosen.get(eid, full[eid]), ""
+        return chosen.get(eid, tokens[1]), tokens[0]
 
     length = {r["employee_id"]: 1 for r in people}
     for _ in range(30):
         labels = {}
         for r in people:
-            given, surname = parts(r["full_name"])
+            given, surname = parts(r["employee_id"])
             n = length[r["employee_id"]]
             labels[r["employee_id"]] = (given if not surname else
                                         f"{given} {surname[:n]}{'.' if n < len(surname) else ''}")
@@ -1070,7 +1072,7 @@ def display_names(conn: sqlite3.Connection) -> None:
             # they keep the short form and get their PersonID instead.
             if len(eids) > 1 and len({full[e] for e in eids}) > 1:
                 for eid in eids:
-                    surname = parts(full[eid])[1]
+                    surname = parts(eid)[1]
                     if length[eid] < len(surname):
                         length[eid] += 1
                         grew = True

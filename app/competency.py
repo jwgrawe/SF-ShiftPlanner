@@ -26,7 +26,7 @@ import sqlite3
 import unicodedata
 from collections import defaultdict
 
-from app import applog, db
+from app import applog, db, names
 from app.hr_export import Rejected, norm
 
 STANDARD_KEY = "__standard__"
@@ -119,10 +119,13 @@ def people(conn: sqlite3.Connection) -> list[dict]:
     """Everyone the matrix should show: in real mode the people in the
     active turnus and ukeplans (temps — only in an ukeplan — flagged), in
     demo mode the seed staff."""
+    chosen = names.preferred(conn)
     if db.is_demo():
         return [
             {"key": r["employee_id"], "full_name": f"{r['last_name']} {r['first_name']}",
-             "display": r["display_name"], "title": "", "temp": False, "person_id": ""}
+             "display": r["display_name"], "title": "", "temp": False, "person_id": "",
+             "employee_id": r["employee_id"], "given": names.given_name(r),
+             "preferred": chosen.get(r["employee_id"], "")}
             for r in conn.execute(
                 "SELECT * FROM employees WHERE works_at = 'sf' ORDER BY last_name, first_name")
         ]
@@ -147,7 +150,9 @@ def people(conn: sqlite3.Connection) -> list[dict]:
         if r["full_name"] in present or r["source_label"] == "manuell":     # added from the plan (R36)
             found.append({"key": r["full_name"], "full_name": r["full_name"],
                           "display": r["display_name"], "title": titles.get(r["full_name"], ""),
-                          "temp": bool(r["is_temp"]), "person_id": r["person_id"] or ""})
+                          "temp": bool(r["is_temp"]), "person_id": r["person_id"] or "",
+                          "employee_id": r["employee_id"], "given": names.given_name(r),
+                          "preferred": chosen.get(r["employee_id"], "")})
     found.sort(key=lambda p: (p["temp"], p["full_name"].lower()))
     return found
 

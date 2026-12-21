@@ -313,6 +313,17 @@ table.matrix .mx-name {
 table.matrix thead .mx-name { z-index: 4; background: var(--surface-2); }
 .mx-name .pn { display: block; font-weight: 600; white-space: nowrap; }
 .mx-name .small { display: block; font-weight: 400; white-space: nowrap; }
+/* R40: visningsnavn – a quiet pencil after the board name; stronger when one is set */
+button.mx-rename, .mx-rename-demo {
+  border: 0; background: none; padding: 0 0.2rem; margin-left: 0.15rem; cursor: pointer;
+  color: var(--ink-soft); font-size: 0.85rem; line-height: 1; opacity: 0.55; border-radius: 4px;
+}
+button.mx-rename:hover, button.mx-rename:focus-visible { opacity: 1; background: var(--accent-soft); color: var(--accent); }
+tr:hover button.mx-rename { opacity: 0.9; }
+.mx-rename-demo { cursor: default; opacity: 0.9; padding: 0; margin: 0; }
+button.mx-rename.is-set { opacity: 1; color: var(--accent); }
+tr[data-preferred="1"] .mx-board { color: var(--accent); font-weight: 600; }
+#name-dialog input[type=text] { width: 100%; font-size: 1rem; margin: 0.25rem 0; }
 td.mx-title { font-size: 0.84rem; color: var(--ink-soft); white-space: nowrap; }
 /* air between the job titles and the first competency column */
 table.matrix .mx-title { padding-right: 1.8rem; }

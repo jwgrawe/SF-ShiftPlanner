@@ -117,6 +117,9 @@ def import_seed(conn: sqlite3.Connection, people: bool = True) -> dict[str, int]
           r["valid_from"] or None, r["valid_to"] or None, r["note"])
          for r in read_csv("employee_restrictions.csv")],
     )
+    from app import names
+    if conn.execute("SELECT name FROM sqlite_master WHERE name = 'employee_names'").fetchone():
+        names.apply(conn)                     # visningsnavn outlive the reload of the seed staff (D160)
     return counts
 
 

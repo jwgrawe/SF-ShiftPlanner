@@ -14,7 +14,7 @@ LOG_RETENTION_DAYS = 365
 
 AREAS = {
     "import": "Import",
-    "kompetanse": "Kompetanse",
+    "kompetanse": "Ansatte og kompetanse",
     "stilling": "Stillinger",
     "vaktkode": "Vaktkoder",
     "regler": "Planregler",
