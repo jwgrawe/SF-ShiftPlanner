@@ -332,12 +332,20 @@ def _grid_model(conn, plan_date: dt.date) -> dict:
         "extra_people": editor.extra_people(conn, plan_date),
         "no_optimiser": planner.ENGINE == "optimal" and not optimiser.available(),
         "utposts": [{"id": f["function_id"], "name": f["name"]} for f in planner.utposts(conn)],
+        # «Endre arbeidstid» (R41): everyone's hours, and whose were set by hand
+        "work_hours": _work_hours(conn, plan_date, shifts),
         "summary": _plan_summary(conn, plan_date),
         # ansvarsvakt chosen by hand in the editor (R33: the reset is only offered then)
         "ansvar_manual": [r[0] for r in conn.execute(
             "SELECT DISTINCT e.display_name FROM ansvar_assignments a JOIN employees e USING (employee_id) "
             "WHERE a.plan_date = ? AND a.locked = 1 ORDER BY e.display_name", (plan_date.isoformat(),))],
     }
+
+
+def _work_hours(conn, plan_date: dt.date, shifts: dict) -> dict:
+    own = editor.own_hours(conn, plan_date)
+    return {e: {"start": s["start"], "end": s["end"], "own": e in own}
+            for e, s in {**planner.utpost_shifts(conn, plan_date), **shifts}.items()}
 
 
 def _plan_summary(conn, plan_date: dt.date) -> dict | None:
@@ -402,6 +410,9 @@ async def plan_grid_change(request: Request):
                                            form.get("vikar") == "1", str(form.get("fra", "")), str(form.get("til", "")))
             elif op == "utpost":
                 message = editor.place_utpost(conn, plan_date, who, str(form.get("rad", "")).strip())
+            elif op == "arbeidstid":
+                message = editor.set_hours(conn, plan_date, who, str(form.get("fra", "")).strip(),
+                                           str(form.get("til", "")).strip(), reset=bool(form.get("tilbake")))
             elif op == "tilkalling":
                 message = editor.set_oncall(conn, plan_date, who, str(form.get("utpost", "")).strip())
             elif op == "fravaer-fjern":

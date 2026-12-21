@@ -526,6 +526,25 @@ class PipelineTest(PipelineBase):
         log = [r[0] for r in self.conn.execute("SELECT text FROM import_log")]
         self.assertTrue(any("Kari H." in line and "tatt ut" in line for line in log))
 
+    def test_a_shift_cut_short_by_a_later_file_cuts_the_published_plan_too(self):
+        """R41: Vik Siri's DK on New Year's Eve became DK/F3 after the plan was
+        made – the plan showed her 07–15. It is cut to 07–12, also when published."""
+        self.load(ukeplan=False)
+        siri = self.conn.execute("SELECT employee_id FROM employees WHERE full_name = 'Vik Siri'").fetchone()[0]
+        with self.conn:
+            self.conn.execute("INSERT INTO plan_days (plan_date, status) VALUES ('2026-12-31', 'published')")
+            self.conn.executemany(
+                "INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked) "
+                "VALUES ('2026-12-31', ?, ?, ?, ?, 0)",
+                [(siri, "ren_arbeidsbord", "07:00", "11:00"), (siri, "ren_arbeidsbord", "11:00", "15:00"),
+                 (siri, "uren_produksjon", "13:00", "15:00")])
+        hr_import.rebuild(self.conn, D(2026, 12, 28))
+        rows = [tuple(r) for r in self.conn.execute(
+            "SELECT function_id, start, end FROM assignments WHERE plan_date = '2026-12-31' ORDER BY start")]
+        self.assertEqual(rows, [("ren_arbeidsbord", "07:00", "11:00"), ("ren_arbeidsbord", "11:00", "12:00")])
+        log = [r[0] for r in self.conn.execute("SELECT text FROM import_log WHERE area = 'plan'")]
+        self.assertTrue(any("31.12.2026" in line and "arbeidstiden er endret" in line for line in log), log)
+
     def test_coverage_findings(self):
         hr_import.rebuild(self.conn, TODAY)
         self.assertTrue(any("Ingen turnus er importert" in f for f in self.findings()))

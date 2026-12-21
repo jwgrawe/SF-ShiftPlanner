@@ -324,6 +324,7 @@ tr:hover button.mx-rename { opacity: 0.9; }
 button.mx-rename.is-set { opacity: 1; color: var(--accent); }
 tr[data-preferred="1"] .mx-board { color: var(--accent); font-weight: 600; }
 #name-dialog input[type=text] { width: 100%; font-size: 1rem; margin: 0.25rem 0; }
+.mx-clear { white-space: nowrap; }
 td.mx-title { font-size: 0.84rem; color: var(--ink-soft); white-space: nowrap; }
 /* air between the job titles and the first competency column */
 table.matrix .mx-title { padding-right: 1.8rem; }
@@ -976,6 +977,12 @@ td.pe-cell.pe-nocomp.pe-over { outline-color: #b3261e; }
 .pe-mi:hover { background: var(--surface-2, #eef2f4); }
 .pe-mi-open::after { content: " ▾"; color: var(--ink-faint, #5a6b74); }
 .pe-sub { margin: 0 0 0.2rem 0.8rem; border-left: 2px solid var(--line); }
+/* R41: «Endre arbeidstid» – a small form inside the double-click menu */
+form.pe-hours { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; align-items: end; padding: 0.35rem 0.5rem; max-width: 17rem; }
+form.pe-hours label { display: flex; flex-direction: column; font-size: 0.8rem; color: var(--ink-soft); }
+form.pe-hours input { width: 4.6rem; font: inherit; padding: 0.15rem 0.3rem; }
+form.pe-hours small { flex-basis: 100%; color: var(--ink-soft); font-size: 0.75rem; line-height: 1.25; }
+.pe-chip small.pe-own-hours { text-decoration: underline dotted; text-underline-offset: 2px; font-weight: 600; }
 .pe-mi-close { color: var(--ink-faint, #5a6b74); border-top: 1px solid var(--line); border-radius: 0; margin-top: 0.2rem; }
 @media print {
   table.pg tr.pg-subhead .pg-label { background: #e4ebee !important; }

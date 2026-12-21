@@ -1,13 +1,14 @@
-"""Visningsnavn: the name shown on the board instead of the first name (R40, D160).
+"""Visningsnavn: the name shown on the plan instead of the usual one (R40, D160).
 
 Some employees prefer to be shown with another name than the first name in
-the HR exports. It is stored per employee in `employee_names` and replaces
-the first name in the board name; the surname initial – lengthened until
-unique – stays, so the board still tells people apart («Kari H.» → «Kia H.»).
+the HR exports. It is stored per employee in `employee_names` and shown
+exactly as written – no surname initial is added (R41). Two people can't have
+the same: saving one that another employee already has, as visningsnavn or as
+their name on the plan, is refused.
 
-Real mode: `hr_import.display_names` builds every board name and takes the
-first part from `preferred()`. Demo mode: the seed's board name is the base
-and only its first name is swapped.
+Real mode: `hr_import.display_names` builds every board name; the others'
+names grow away from a visningsnavn. Demo mode: the seed's board name, or the
+visningsnavn.
 """
 from __future__ import annotations
 
@@ -59,15 +60,12 @@ def given_name(row) -> str:
 
 
 def _demo_names(conn: sqlite3.Connection) -> None:
-    """Demo: the seed's board name with the first name swapped."""
+    """Demo: the seed's board name, or the visningsnavn."""
     from app.importer import read_csv
     base = {r["employee_id"]: (r["first_name"], r["display_name"]) for r in read_csv("employees.csv")}
     chosen = preferred(conn)
     for eid, (first, board) in base.items():
-        name = chosen.get(eid)
-        if name:
-            board = (name + board[len(first):] if board.startswith(first)
-                     else " ".join([name] + board.split()[1:]))
+        board = chosen.get(eid) or board
         conn.execute("UPDATE employees SET display_name = ? WHERE employee_id = ? AND display_name <> ?",
                      (board, eid, board))
 
@@ -82,15 +80,23 @@ def apply(conn: sqlite3.Connection) -> None:
 
 
 def set_preferred(conn: sqlite3.Connection, employee_id: str, text: str) -> str:
-    """Store someone's visningsnavn (empty: back to the first name), rebuild
+    """Store someone's visningsnavn (empty: back to the usual name), rebuild
     the board names and log it. Returns a message for the page."""
     person = conn.execute("SELECT * FROM employees WHERE employee_id = ?", (employee_id,)).fetchone()
     if person is None:
         raise Invalid("Fant ikke den ansatte.")
-    name = validate(text)
-    if name == given_name(person):
-        name = ""                                   # the same as the first name: nothing to store
+    name = validate(text)                           # (the first name alone is a choice too: «Kari», not «Kari H.»)
     before = preferred(conn).get(employee_id, "")
+    if name and name != before:
+        key = name.casefold()                        # (SQLite's lower() leaves Æ/Ø/Å alone)
+        taken = next((r for r in conn.execute(
+            """SELECT e.full_name, e.first_name, e.last_name, e.display_name, n.preferred FROM employees e
+               LEFT JOIN employee_names n USING (employee_id) WHERE e.employee_id <> ?""", (employee_id,))
+            if key in ((r["preferred"] or "").casefold(), (r["display_name"] or "").casefold())), None)
+        if taken is not None:
+            who = taken["full_name"] or f"{taken['last_name']} {taken['first_name']}".strip()
+            raise Invalid(f"«{name}» er allerede {'visningsnavnet' if taken['preferred'] else 'navnet på planen'} "
+                          f"til {who}. To ansatte kan ikke ha samme navn på planen – velg et annet.")
     label = person["full_name"] or f"{person['last_name']} {person['first_name']}".strip()
     if name == before:
         return f"Ingen endring for {label}."

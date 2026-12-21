@@ -26,32 +26,46 @@ def eid(conn, full_name):
 
 
 class RealModeNamesTest(RealModeBase):
-    def test_the_visningsnavn_replaces_the_first_name_and_outlives_a_rebuild(self):
+    def test_the_visningsnavn_is_shown_alone_and_outlives_a_rebuild(self):
         self.assertEqual(board(self.conn, "Hansen Kari"), "Kari H.")
         message = names.set_preferred(self.conn, eid(self.conn, "Hansen Kari"), "  Kia ")
-        self.assertEqual(board(self.conn, "Hansen Kari"), "Kia H.")
-        self.assertIn("«Kia H.»", message)
+        self.assertEqual(board(self.conn, "Hansen Kari"), "Kia")          # no surname letter (R41)
+        self.assertIn("«Kia»", message)
         hr_import.rebuild(self.conn, TODAY)                       # the next import keeps it
-        self.assertEqual(board(self.conn, "Hansen Kari"), "Kia H.")
+        self.assertEqual(board(self.conn, "Hansen Kari"), "Kia")
         log = applog.entries(self.conn, "kompetanse")
         self.assertTrue(any("visningsnavn «Kia»" in e["text"] for e in log), log)
 
-    def test_names_stay_unique_with_a_visningsnavn(self):
+    def test_two_people_cannot_have_the_same_name_on_the_plan(self):
+        kari, tor = eid(self.conn, "Hansen Kari"), eid(self.conn, "Olsen Tor")
+        names.set_preferred(self.conn, kari, "Øyvind")
+        with self.assertRaises(names.Invalid) as refused:
+            names.set_preferred(self.conn, tor, "øyvind")                  # another's visningsnavn, any case
+        self.assertIn("Hansen Kari", str(refused.exception))
+        with self.assertRaises(names.Invalid) as refused:
+            names.set_preferred(self.conn, tor, "vera v.")                 # nobody's visningsnavn, but
+        self.assertIn("navnet på planen", str(refused.exception))         # another's name on the plan
+        with self.assertRaises(names.Invalid):
+            names.set_preferred(self.conn, kari, "Tor O.")
+        self.assertEqual(board(self.conn, "Olsen Tor"), "Tor O.")
+        self.assertEqual(names.set_preferred(self.conn, kari, "Øyvind"), "Ingen endring for Hansen Kari.")
+
+    def test_a_newcomer_named_like_a_visningsnavn_gets_a_longer_name(self):
+        names.set_preferred(self.conn, eid(self.conn, "Hansen Kari"), "Kia H.")
         with self.conn:
             self.conn.execute("INSERT INTO employees (employee_id, display_name, works_at, full_name, origin) "
                               "VALUES ('X1', '', 'sf', 'Holm Kia', 'import')")
-        names.set_preferred(self.conn, eid(self.conn, "Hansen Kari"), "Kia")
-        self.assertEqual({board(self.conn, "Hansen Kari"), board(self.conn, "Holm Kia")}, {"Kia Ha.", "Kia Ho."})
+            hr_import.display_names(self.conn)
+        self.assertEqual((board(self.conn, "Hansen Kari"), board(self.conn, "Holm Kia")), ("Kia H.", "Kia Ho."))
 
-    def test_empty_or_the_first_name_removes_it(self):
+    def test_empty_removes_it_and_the_first_name_alone_is_a_choice(self):
         kari = eid(self.conn, "Hansen Kari")
-        names.set_preferred(self.conn, kari, "Kia")
+        names.set_preferred(self.conn, kari, "Kari")              # «Kari», not «Kari H.»
+        self.assertEqual(board(self.conn, "Hansen Kari"), "Kari")
         names.set_preferred(self.conn, kari, "")
         self.assertEqual(board(self.conn, "Hansen Kari"), "Kari H.")
         self.assertEqual(names.preferred(self.conn), {})
-        names.set_preferred(self.conn, kari, "Kari")              # the first name itself: nothing stored
-        self.assertEqual(names.preferred(self.conn), {})
-        self.assertIn("Ingen endring", names.set_preferred(self.conn, kari, "Kari"))
+        self.assertIn("Ingen endring", names.set_preferred(self.conn, kari, ""))
 
     def test_only_a_name_is_accepted(self):
         kari = eid(self.conn, "Hansen Kari")
@@ -68,7 +82,7 @@ class RealModeNamesTest(RealModeBase):
         names.set_preferred(self.conn, eid(self.conn, "Hansen Kari"), "Kia")
         rows = {r["full_name"]: r for r in competency.matrix(self.conn)["rows"]}
         self.assertEqual((rows["Hansen Kari"]["preferred"], rows["Hansen Kari"]["given"],
-                          rows["Hansen Kari"]["display"]), ("Kia", "Kari", "Kia H."))
+                          rows["Hansen Kari"]["display"]), ("Kia", "Kari", "Kia"))
         self.assertEqual((rows["Olsen Tor"]["preferred"], rows["Olsen Tor"]["given"]), ("", "Tor"))
 
 
@@ -103,7 +117,7 @@ class DemoNamesTest(unittest.TestCase):
                                  (self.first["employee_id"],)).fetchone()[0]
 
     def test_the_seed_name_gets_the_visningsnavn_and_keeps_it_after_a_restart(self):
-        expected = "Zara" + self.first["display_name"][len(self.first["first_name"]):]
+        expected = "Zara"
         names.set_preferred(self.conn, self.first["employee_id"], "Zara")
         self.assertEqual(self.shown(), expected)
         self.reload()                                            # every start reloads the seed staff

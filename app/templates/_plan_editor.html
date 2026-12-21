@@ -2,7 +2,8 @@
    change. The grid looks like the printout (_plangrid.html) with handles for
    editing; the extra marks (counts, locks, competency) are for managers only. #}
 {% from "_plangrid.html" import phone %}
-<div id="pe" data-date="{{ plan_date }}" data-undo="{{ undo or '' }}" data-utposts="{{ utposts|tojson|forceescape }}">
+<div id="pe" data-date="{{ plan_date }}" data-undo="{{ undo or '' }}" data-utposts="{{ utposts|tojson|forceescape }}"
+     data-work-hours="{{ work_hours|tojson|forceescape }}">
   <div class="pe-toolbar">
     <button class="btn" type="button" data-op="angre" {% if not undo %}disabled{% endif %}
             title="{% if undo %}Angre: {{ undo }}{% else %}Ingenting å angre{% endif %}">↶ Angre{% if undo %} <span class="pe-undo">{{ undo }}</span>{% endif %}</button>
@@ -81,7 +82,7 @@
          data-emp="{{ p.employee_id }}" data-col="{{ c_key }}" data-cat="{{ p.category }}"
          data-name="{{ p.name }}" data-hours="{{ p.hours }}" data-locked="{{ 1 if info.locked else 0 }}"
          data-up="{{ 1 if p.utpost else 0 }}" data-oncall="{{ x.oncall.get(p.employee_id, '') }}"
-         data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt – rullerer omtrent midt i vakten">M</span>{% endif %} <small>{% if p.stint %}{{ p.stint }}{% else %}{{ p.hours }}{% endif %}</small>{% if p.oncall %}<span class="pg-call" title="Kan tilkalles til {{ p.oncall }}">{{ phone() }}</span>{% endif %}{% if info.locked and not p.utpost %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
+         data-can=" {{ (info.can or [])|join(' ') }} "><b>{{ p.name }}</b>{% if p.mellom %}<span class="pg-m" title="Mellomvakt – rullerer omtrent midt i vakten">M</span>{% endif %} <small{% if work_hours.get(p.employee_id, {}).own %} class="pe-own-hours" title="Arbeidstiden er endret for hånd (endring i vaktlisten)"{% endif %}>{% if p.stint %}{{ p.stint }}{% else %}{{ p.hours }}{% endif %}</small>{% if p.oncall %}<span class="pg-call" title="Kan tilkalles til {{ p.oncall }}">{{ phone() }}</span>{% endif %}{% if info.locked and not p.utpost %}<span class="pe-lock" title="Låst">🔒</span>{% endif %}{% if info.manual %}<span class="pe-manual" title="Endret for hånd">●</span>{% endif %}</div>
     {% endif %}
   {% endmacro %}
   {% macro rows_of(zone) %}

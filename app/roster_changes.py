@@ -46,7 +46,7 @@ def model(conn: sqlite3.Connection, today: dt.date, show_past: bool = False) -> 
             what = (f"{o['code']} {code['start']}–{code['end']}" if code and code["kind"] == "vanlig"
                     else o["code"] if code else f"{o['code']} – koden finnes ikke lenger")
         elif o["kind"] == "tid":
-            what = f"{o['start']}–{o['end']}"
+            what = f"{o['code'] + ' ' if o['code'] else ''}{o['start']}–{o['end']}"
         else:
             what = "ikke på jobb"
         rows.append({**dict(o), "day": day, "weekday": WEEKDAYS[day.weekday()],
@@ -93,6 +93,12 @@ def save(conn: sqlite3.Connection, form) -> str:
         start, end = _clock(form.get("start", ""), "Fra"), _clock(form.get("end", ""), "Til")
         if start == end:
             raise Invalid("Fra og til kan ikke være like.")
+        # R41: hours changed from the plan keep the person's shift code (a DK
+        # stays ansvarsvakt-capable); only the times are the manager's.
+        keep = (form.get("keep_code") or "").strip().upper()
+        row = conn.execute("SELECT kind FROM shift_codes WHERE code = ?", (keep,)).fetchone() if keep else None
+        if row is not None and keep != "MAN" and row["kind"] not in ("fravaer", "permisjon", "egen_tid"):
+            code = keep
     note = (form.get("note") or "").strip()[:200]
     with conn:
         conn.execute(
@@ -100,7 +106,8 @@ def save(conn: sqlite3.Connection, form) -> str:
                    entered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (eid, day.isoformat(), kind, code, start, end, note,
              dt.datetime.now().isoformat(timespec="seconds")))
-        what = {"vakt": f"vakt {code}", "tid": f"{start}–{end}", "fri": "ikke på jobb"}[kind]
+        what = {"vakt": f"vakt {code}", "tid": f"{code + ' ' if code else ''}{start}–{end}",
+                "fri": "ikke på jobb"}[kind]
         text = f"{person['display_name']} {day:%d.%m.%Y}: {what}{f' ({note})' if note else ''}."
         applog.log(conn, "vaktliste", f"Endring i vaktlisten – {text}")
     return f"Lagret: {text} Går foran turnus og ukeplan."

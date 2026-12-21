@@ -361,19 +361,54 @@ def _supersede(conn: sqlite3.Connection, cutoff: dt.date) -> None:
             retire(row)
 
 
-def _within(date: dt.date, start: str, end: str, shift: dict) -> bool:
-    """Is the span start–end inside the shift (times as HH:MM, nights over midnight)?"""
+def _spans(date: dt.date, start: str, end: str, shift: dict):
+    """(span start–end, the shift's span) as datetimes, nights over midnight."""
     def span(a, b):
         x = dt.datetime.combine(date, domain.parse_time(a))
-        if x.time() < domain.OPERATIONAL_DAY_START and shift["category"] == "nattevakt":
+        if x.time() < domain.OPERATIONAL_DAY_START and shift.get("category") == "nattevakt":
             x += dt.timedelta(days=1)
         y = dt.datetime.combine(date, domain.parse_time(b))
         if y <= x:
             y += dt.timedelta(days=1)
         return x, y
-    a, b = span(start, end)
-    s, e = span(shift["start"], shift["end"])
+    return span(start, end), span(shift["start"], shift["end"])
+
+
+def _within(date: dt.date, start: str, end: str, shift: dict) -> bool:
+    """Is the span start–end inside the shift (times as HH:MM, nights over midnight)?"""
+    (a, b), (s, e) = _spans(date, start, end, shift)
     return s <= a and b <= e
+
+
+def trim_to_shifts(conn: sqlite3.Connection, date: dt.date, shifts: dict) -> list[str]:
+    """R41: a shift that now ends earlier (a DK that became DK/F3 ends at 12:00,
+    not 15:00) cuts the placements reaching past its end; one wholly after it
+    goes. Published plans too – a plan must never show someone at work after
+    they have gone home. Any other change to the shift (moved, starts later)
+    is left to P8: the plan stays and the manager is warned. Returns the
+    people whose placements were cut."""
+    rows: dict[str, list] = defaultdict(list)
+    for a in conn.execute("SELECT assignment_id, employee_id, start, end FROM assignments WHERE plan_date = ?",
+                          (date.isoformat(),)).fetchall():
+        if a["employee_id"] in shifts:
+            rows[a["employee_id"]].append((a, *_spans(date, a["start"], a["end"], shifts[a["employee_id"]])))
+    changed = []
+    for eid, placed in rows.items():
+        # Same start as before (the earliest placement is at the shift's start),
+        # only the end came earlier – anything else is a moved shift (P8).
+        same_start = min(x for _, (x, _y), _ in placed) == placed[0][2][0]
+        overlaps = any(x < e for _, (x, _y), (_s, e) in placed)
+        past_end = [(a, x, e) for a, (x, y), (_s, e) in placed if y > e]
+        if not past_end or not same_start or not overlaps:
+            continue
+        for a, x, e in past_end:
+            if x >= e:
+                conn.execute("DELETE FROM assignments WHERE assignment_id = ?", (a["assignment_id"],))
+            else:
+                conn.execute("UPDATE assignments SET end = ? WHERE assignment_id = ?",
+                             (f"{e:%H:%M}", a["assignment_id"]))
+        changed.append(eid)
+    return sorted(changed)
 
 
 class Rebuild:
@@ -869,6 +904,13 @@ class Rebuild:
             if o["kind"] == "tid":
                 code, start, end = "MAN", o["start"], o["end"]
                 category = suggest_category(start, end)
+                kept = codes.get(o["code"]) if o["code"] else None
+                if kept is not None and kept["kind"] not in LEAVE_KINDS + ("egen_tid",):
+                    code = o["code"]                  # own hours, same shift (R41: «Endre arbeidstid»)
+                    if kept["kind"] == "ignoreres":
+                        hold = "kode"
+                    if category == kept["category"]:
+                        category = None
             else:
                 code, start, end, category = o["code"], None, None, None
                 if code not in codes:
@@ -950,6 +992,13 @@ class Rebuild:
                                  (row["plan_date"],)).fetchall()
             stale = [h for h in holds if h["employee_id"] not in shifts
                      or not _within(date, h["start"], h["end"], shifts[h["employee_id"]])]
+            cut = [e for e in trim_to_shifts(conn, date, {**planner.utpost_shifts(conn, date), **shifts})
+                   if e not in gone]
+            if cut:
+                self.touched.add(row["plan_date"])
+                log(conn, f"Plan {date:%d.%m.%Y}: arbeidstiden er endret for "
+                          f"{', '.join(names.get(e, e) for e in cut)} – plasseringen er tilpasset "
+                          "(nyeste turnus/ukeplan eller endring i vaktlisten).", "plan")
             if not gone and not stale:
                 continue
             conn.executemany("DELETE FROM assignments WHERE plan_date = ? AND employee_id = ?",
@@ -1042,23 +1091,27 @@ class Rebuild:
 def display_names(conn: sqlite3.Connection) -> None:
     """Board names for imported people: «Fornavn E.», the surname prefix
     lengthened until unique. The exports write names surname first (D82).
-    Someone with a preferred name («visningsnavn», D160) has it in place of the first name."""
+    Someone with a visningsnavn (D160, R41) is shown by exactly that; the
+    others' names grow away from it, so the board never shows two alike."""
     people = list(conn.execute(
         "SELECT employee_id, full_name, person_id FROM employees WHERE origin = 'import'"))
-    full = {r["employee_id"]: r["full_name"] for r in people}
-    pids = {r["employee_id"]: r["person_id"] for r in people}
     chosen = names.preferred(conn)
+    fixed = {chosen[r["employee_id"]].casefold() for r in people if r["employee_id"] in chosen}
+    auto = [r for r in people if r["employee_id"] not in chosen]
+    full = {r["employee_id"]: r["full_name"] for r in auto}
+    pids = {r["employee_id"]: r["person_id"] for r in auto}
 
     def parts(eid: str) -> tuple[str, str]:
         tokens = full[eid].split()
         if len(tokens) < 2:
-            return chosen.get(eid, full[eid]), ""
-        return chosen.get(eid, tokens[1]), tokens[0]
+            return full[eid], ""
+        return tokens[1], tokens[0]
 
-    length = {r["employee_id"]: 1 for r in people}
+    length = {r["employee_id"]: 1 for r in auto}
+    labels: dict[str, str] = {}
     for _ in range(30):
         labels = {}
-        for r in people:
+        for r in auto:
             given, surname = parts(r["employee_id"])
             n = length[r["employee_id"]]
             labels[r["employee_id"]] = (given if not surname else
@@ -1067,10 +1120,11 @@ def display_names(conn: sqlite3.Connection) -> None:
         for eid, label in labels.items():
             clashes[label].append(eid)
         grew = False
-        for eids in clashes.values():
-            # Identical full names can't be told apart by a longer surname —
-            # they keep the short form and get their PersonID instead.
-            if len(eids) > 1 and len({full[e] for e in eids}) > 1:
+        for label, eids in clashes.items():
+            # Identical full names can't be told apart by a longer surname –
+            # they keep the short form and get their PersonID instead. A name
+            # someone else has chosen as visningsnavn is taken too.
+            if (len(eids) > 1 and len({full[e] for e in eids}) > 1) or label.casefold() in fixed:
                 for eid in eids:
                     surname = parts(eid)[1]
                     if length[eid] < len(surname):
@@ -1079,13 +1133,15 @@ def display_names(conn: sqlite3.Connection) -> None:
         if not grew:
             break
     seen: dict[str, int] = defaultdict(int)
-    labels = labels if people else {}
     for eid, label in sorted(labels.items()):
         seen[label] += 1
-        twins = sum(1 for other in labels.values() if other == label) > 1
+        twins = sum(1 for other in labels.values() if other == label) > 1 or label.casefold() in fixed
         final = (label if not twins else
                  f"{label} ({pids[eid]})" if pids.get(eid) else f"{label} ({seen[label]})")
         conn.execute("UPDATE employees SET display_name = ? WHERE employee_id = ?", (final, eid))
+    for eid, name in chosen.items():
+        conn.execute("UPDATE employees SET display_name = ? WHERE employee_id = ? AND origin = 'import'",
+                     (name, eid))
 
 
 def rebuild(conn: sqlite3.Connection, today: dt.date | None = None) -> None:

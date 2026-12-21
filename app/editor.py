@@ -40,13 +40,16 @@ def _snapshot(conn: sqlite3.Connection, date: dt.date) -> str:
     })
 
 
-def _remember(conn: sqlite3.Connection, date: dt.date, label: str, extra: str | None = None) -> None:
+def _remember(conn: sqlite3.Connection, date: dt.date, label: str, extra: str | None = None,
+              hours: dict | None = None) -> None:
     """Keep the day as it is, for «Angre». `extra`: someone added as an extra by
-    this edit – undoing it takes their shift off the roster again."""
+    this edit – undoing it takes their shift off the roster again. `hours`: the
+    roster as it was before «Endre arbeidstid» (R41)."""
     d = date.isoformat()
     before = _snapshot(conn, date)
-    if extra:
-        before = json.dumps(dict(json.loads(before), extra=extra))
+    if extra or hours:
+        before = json.dumps(dict(json.loads(before), **({"extra": extra} if extra else {}),
+                                 **({"hours": hours} if hours else {})))
     conn.execute("INSERT INTO plan_edits (plan_date, at, label, before) VALUES (?, ?, ?, ?)",
                  (d, domain.local_now().isoformat(timespec="seconds"), label, before))
     conn.execute("""DELETE FROM plan_edits WHERE plan_date = ? AND edit_id NOT IN (
@@ -78,6 +81,8 @@ def undo(conn: sqlite3.Connection, date: dt.date) -> str:
             except roster_changes.Invalid:
                 pass                                                 # already removed by hand
             hr_import.rebuild(conn)
+    if before.get("hours"):                          # «Endre arbeidstid» (R41): the roster as it was
+        _undo_hours(conn, d, before["hours"])
     with conn:
         conn.execute("DELETE FROM assignments WHERE plan_date = ?", (d,))
         conn.executemany(
@@ -101,6 +106,28 @@ def undo(conn: sqlite3.Connection, date: dt.date) -> str:
                              [(d, o["employee_id"], o["function_id"]) for o in before["oncall"]])
         conn.execute("DELETE FROM plan_edits WHERE edit_id = ?", (row["edit_id"],))
     return row["label"]
+
+
+def _undo_hours(conn: sqlite3.Connection, d: str, hours: dict) -> None:
+    from app import applog, db, hr_import
+    eid, row, override = hours["employee_id"], hours.get("roster"), hours.get("override")
+    with conn:
+        if db.is_demo():
+            if row:
+                conn.execute("UPDATE roster SET start_override = ?, end_override = ?, category_override = ?, "
+                             "source = ? WHERE date = ? AND employee_id = ?",
+                             (row["start_override"], row["end_override"], row["category_override"],
+                              row["source"], d, eid))
+        else:
+            conn.execute("DELETE FROM roster_overrides WHERE employee_id = ? AND date = ?", (eid, d))
+            if override:
+                cols = list(override)
+                conn.execute(f"INSERT INTO roster_overrides ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                             [override[c] for c in cols])
+        applog.log(conn, "vaktliste" if not db.is_demo() else "plan",
+                   f"Endret arbeidstid {dt.date.fromisoformat(d):%d.%m.%Y} for {_name(conn, eid)} angret.")
+    if not db.is_demo():
+        hr_import.rebuild(conn)
 
 
 def _touched(conn: sqlite3.Connection, date: dt.date) -> None:
@@ -642,6 +669,136 @@ def add_extra(conn: sqlite3.Connection, date: dt.date, employee_id: str = "", fi
              else "står på vaktlisten (vaktgruppen planlegges ikke i rutenettet)")
     return (f"{who}. {name} er på jobb {plangrid.short(a)}–{plangrid.short(b)} og {where}. "
             "Vakten fjernes under Endringer i vaktlisten.")
+
+
+# ------------------------------------------------------------------ own hours (R41)
+def own_hours(conn: sqlite3.Connection, date: dt.date) -> set[str]:
+    """People whose hours that day were set by a manager («Endre arbeidstid»
+    or Endringer i vaktlisten → Egen tid)."""
+    from app import db
+    d = date.isoformat()
+    if db.is_demo():
+        return {r[0] for r in conn.execute("SELECT employee_id FROM roster WHERE date = ? AND source = 'manuell'", (d,))}
+    return {r[0] for r in conn.execute("SELECT employee_id FROM roster_overrides WHERE date = ? AND kind = 'tid'", (d,))}
+
+
+def _fit_to(conn: sqlite3.Connection, date: dt.date, employee_id: str, shift: dict) -> None:
+    """Cut the person's placements and ansvarsvakt holds to `shift` (one wholly
+    outside goes). Call inside a transaction."""
+    from app.hr_import import _spans
+    for table, key in (("assignments", "assignment_id"), ("ansvar_assignments", "rowid")):
+        for a in conn.execute(f"SELECT {key} AS k, start, end FROM {table} WHERE plan_date = ? AND employee_id = ?",
+                              (date.isoformat(), employee_id)).fetchall():
+            (x, y), (s, e) = _spans(date, a["start"], a["end"], shift)
+            lo, hi = max(x, s), min(y, e)
+            if lo >= hi:
+                conn.execute(f"DELETE FROM {table} WHERE {key} = ?", (a["k"],))
+            elif (lo, hi) != (x, y):
+                conn.execute(f"UPDATE {table} SET start = ?, end = ? WHERE {key} = ?",
+                             (f"{lo:%H:%M}", f"{hi:%H:%M}", a["k"]))
+
+
+def set_hours(conn: sqlite3.Connection, date: dt.date, employee_id: str, start: str = "", end: str = "",
+              reset: bool = False) -> str:
+    """«Endre arbeidstid»: the person works other hours this day than turnus
+    and ukeplan say (a swap, went home early, the app read something wrong).
+    Stored as an «Endring i vaktlisten» with own times – the shift code is
+    kept – so it outlives imports and is logged. The plan follows: placements
+    outside the new hours are cut, new hours wait in Fleksibel. `reset` goes
+    back to the hours from turnus/ukeplan. Undoable."""
+    from app import applog, db, hr_import, roster_changes
+    on_duty = {**planner.utpost_shifts(conn, date), **planner.day_shifts(conn, date)}
+    shift = on_duty.get(employee_id)
+    if shift is None:
+        raise EditError("Personen er ikke på vakt denne dagen – bruk «Legg til en ekstra på vakt».")
+    name, d = _name(conn, employee_id), date.isoformat()
+    was = f"{plangrid.short(shift['start'])}–{plangrid.short(shift['end'])}"
+    if reset:
+        if employee_id not in own_hours(conn, date):
+            raise EditError(f"{name} har ingen endret arbeidstid denne dagen.")
+    else:
+        try:
+            a = domain.parse_clock(start).strftime("%H:%M")
+            b = domain.parse_clock(end).strftime("%H:%M")
+        except ValueError:
+            raise EditError("Skriv fra og til som klokkeslett, f.eks. 7 og 12 eller 0730 og 1530.") from None
+        if a == b:
+            raise EditError("Fra og til kan ikke være like.")
+        if (a, b) == (shift["start"], shift["end"]):
+            return f"{name} arbeider allerede {was}."
+        new = {"start": a, "end": b, "category": hr_import.suggest_category(a, b)}
+    demo_row = conn.execute("SELECT * FROM roster WHERE date = ? AND employee_id = ?", (d, employee_id)).fetchone()
+    old_override = conn.execute("SELECT * FROM roster_overrides WHERE date = ? AND employee_id = ?",
+                                (d, employee_id)).fetchone()
+    with conn:
+        _remember(conn, date, f"Arbeidstid for {name}",       # undo puts the roster back too
+                  hours={"employee_id": employee_id, "roster": dict(demo_row) if demo_row else None,
+                         "override": dict(old_override) if old_override else None})
+        if not reset:
+            _fit_to(conn, date, employee_id, new)       # before the rebuild: nothing left for it to fix
+    try:
+        if db.is_demo():
+            with conn:
+                if reset:
+                    conn.execute("UPDATE roster SET start_override = NULL, end_override = NULL, "
+                                 "category_override = NULL, source = NULL WHERE date = ? AND employee_id = ?",
+                                 (d, employee_id))
+                else:
+                    category = new["category"] if new["category"] != shift["category"] else None
+                    conn.execute("UPDATE roster SET start_override = ?, end_override = ?, category_override = ?, "
+                                 "source = 'manuell' WHERE date = ? AND employee_id = ?",
+                                 (a, b, category, d, employee_id))
+        else:
+            if reset:
+                roster_changes.remove(conn, employee_id, d)
+            else:
+                code = demo_row["shift_code"] if demo_row else ""
+                roster_changes.save(conn, {"employee_id": employee_id, "date": d, "kind": "tid", "start": a,
+                                           "end": b, "keep_code": code,
+                                           "note": f"Endret i planen (var {was})"})
+            hr_import.rebuild(conn)
+    except roster_changes.Invalid as error:
+        raise EditError(str(error)) from None
+    now = {**planner.utpost_shifts(conn, date), **planner.day_shifts(conn, date)}.get(employee_id)
+    added = False
+    with conn:
+        if now is not None:
+            _fit_to(conn, date, employee_id, now)
+            added = _fill_with_fleksibel(conn, date, employee_id)
+        planner.plan_ansvar(conn, date)
+        _touched(conn, date)
+    hours = f"{plangrid.short(now['start'])}–{plangrid.short(now['end'])}" if now else "ikke på vakt"
+    text = (f"{name} arbeider igjen {hours} som i vaktlisten" if reset
+            else f"{name} arbeider {hours} (var {was})")
+    return (text + (" – den nye tiden står i Fleksibel" if added else "") + ". "
+            + ("" if db.is_demo() else "Lagret som endring i vaktlisten – går foran turnus og ukeplan."))
+
+
+def _fill_with_fleksibel(conn: sqlite3.Connection, date: dt.date, employee_id: str) -> bool:
+    """Hours of the person's shift with no placement go to Fleksibel – if the
+    day has a plan and the shift group is planned. Returns whether any did."""
+    d = date.isoformat()
+    adhoc = planner.plan_structure(conn)["adhoc"]
+    if not adhoc or not conn.execute("SELECT 1 FROM assignments WHERE plan_date = ? LIMIT 1", (d,)).fetchone():
+        return False
+    shift = planner.day_shifts(conn, date).get(employee_id)
+    if shift is None or shift["category"] not in service.planned_categories(conn, date):
+        return False
+    from app.hr_import import _spans
+    have = sorted(_spans(date, r["start"], r["end"], shift)[0] for r in conn.execute(
+        "SELECT start, end FROM assignments WHERE plan_date = ? AND employee_id = ?", (d, employee_id)))
+    added = False
+    for x, y in sorted(plangrid.spans_of(conn, date, employee_id).values()):
+        cursor = x
+        for a, b in have + [(y, y)]:
+            if a > cursor and cursor < y:
+                gap_end = min(a, y)
+                conn.execute("INSERT INTO assignments (plan_date, employee_id, function_id, start, end, locked, source) "
+                             "VALUES (?, ?, ?, ?, ?, 0, 'manuell')", (d, employee_id, adhoc,
+                                                                      f"{cursor:%H:%M}", f"{gap_end:%H:%M}"))
+                added = True
+            cursor = max(cursor, b)
+    return added
 
 
 # ------------------------------------------------------------------ utposter (R37)

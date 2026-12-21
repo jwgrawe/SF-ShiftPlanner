@@ -31,7 +31,7 @@ display.
 - **`/admin`** — in tabs: *Innstillinger* (board palette, retention, the
   full log), *Stillinger* (job-title rules), *Ansatte og kompetanse* (each
   employee's *visningsnavn* – a name shown on plans and the board instead of
-  the first name – and the competency matrix: edit in place, import from Excel or CSV with review, name linking
+  the usual one, exactly as written and never shared by two people – and the competency matrix: edit in place, import from Excel or CSV with review, name linking
   and PersonID matching, download a fill-in form, the temps' standard set),
   *Vaktkoder* (the app's shift-code list: add, change, ignore or remove
   codes; unknown codes and deviations from the turnus are flagged),
@@ -105,7 +105,10 @@ week). Preview any moment with e.g. `/display?date=ÅÅÅÅ-MM-DD&time=10:30`.
    Drag a name to another row to move that half of the shift (a «Hele
    vakten» button follows to take the whole shift); double-click a name to
    swap places with someone for the whole day, make them the ansvarsvakt,
-   report them away or lock/unlock them. While dragging, rows they lack
+   report them away, change their working hours for the day («Endre
+   arbeidstid» – kept as an Endring i vaktlisten with the shift code kept,
+   so it outlives imports; «Tilbake til arbeidstiden i vaktlisten» undoes
+   it) or lock/unlock them. While dragging, rows they lack
    competency for turn red; small badges show too few (−1) or too many (+1)
    against Grunnbemanning; hovering a name lights the person up across the
    plan. **Fravær** is reported below the grid: who, from–to (quick buttons

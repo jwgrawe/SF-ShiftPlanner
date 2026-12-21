@@ -316,6 +316,29 @@
       item("Gjør til ansvarsvakt (hele vakten)", function () { closeMenu(); send({ op: "ansvar", ansatt: emp }); });
     }
     if (!up) item("Meld borte …", function () { closeMenu(); awayFor(emp); });
+    // R41: «Endre arbeidstid» – other hours this day than turnus/ukeplan say
+    var work = JSON.parse(document.getElementById("pe").dataset.workHours || "{}")[emp];
+    if (work) {
+      var form = document.createElement("form"); form.className = "pe-sub pe-hours"; form.hidden = true;
+      form.innerHTML = '<label>Fra <input name="fra" inputmode="numeric" autocomplete="off"></label>'
+        + '<label>Til <input name="til" inputmode="numeric" autocomplete="off"></label>'
+        + '<button class="btn small" type="submit">Lagre</button>'
+        + '<small>Lagres som endring i vaktlisten og går foran turnus og ukeplan.</small>';
+      form.fra.value = work.start; form.til.value = work.end;
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault(); ev.stopPropagation(); closeMenu();
+        send({ op: "arbeidstid", ansatt: emp, fra: form.fra.value, til: form.til.value });
+      });
+      form.addEventListener("click", function (ev) { ev.stopPropagation(); });
+      item("Endre arbeidstid …", function () {
+        form.hidden = !form.hidden;
+        if (!form.hidden) { form.fra.focus(); form.fra.select(); }
+      }, "pe-mi-open");
+      menu.appendChild(form);
+      if (work.own) item("Tilbake til arbeidstiden i vaktlisten", function () {
+        closeMenu(); send({ op: "arbeidstid", ansatt: emp, tilbake: "1" });
+      });
+    }
     var ups = JSON.parse(document.getElementById("pe").dataset.utposts || "[]");
     if (ups.length) {                                          // R37: ☎ on call to an utpost
       var calls = document.createElement("div"); calls.className = "pe-sub"; calls.hidden = true;

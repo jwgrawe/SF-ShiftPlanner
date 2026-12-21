@@ -3,7 +3,7 @@
 {% block admin_content %}
 <p class="small intro">De ansatte: navnet som vises på planen, og hvem som kan stå på hvilke funksjoner.
 Klikk <span class="mx-rename-demo" aria-hidden="true">✎</span> ved et navn for å gi den ansatte et
-<strong>visningsnavn</strong> – brukes i stedet for fornavnet på planen, tavla og utskriften.
+<strong>visningsnavn</strong> – vises i stedet for det vanlige navnet på planen, tavla og utskriften.
 Kompetanse: <strong>Ja</strong> = kan plasseres,
 <strong>Ukjent</strong> = må vurderes (plasseres ikke), tom = har ikke kompetansen.
 Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</kbd> / <kbd>U</kbd> /
@@ -70,6 +70,8 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
     {% endif %}
     <span class="mx-legend"><span class="cell-chip q">Ja</span><span class="cell-chip u">Ukj</span><span class="cell-chip">–</span></span>
     <span class="mx-count muted small" id="mx-count"></span>
+    <button class="btn secondary small mx-clear" type="button" id="mx-clear" hidden
+            title="Fjern søk og filter">× Vis alle</button>
     <span class="mx-spacer"></span>
     <span class="mx-dirty" id="mx-dirty" hidden></span>
     <button class="btn secondary" type="button" id="mx-reset" disabled>Angre</button>
@@ -155,10 +157,10 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
     <p class="small"><strong id="nd-name"></strong><br>
       Fornavn i turnusen: <span id="nd-given"></span> · på planen nå: <span id="nd-display"></span></p>
     <input type="hidden" name="employee_id" id="nd-eid">
-    <label for="nd-input">Visningsnavn <span class="muted small">(i stedet for fornavnet)</span></label>
+    <label for="nd-input">Visningsnavn <span class="muted small">(i stedet for det vanlige navnet)</span></label>
     <input type="text" name="visningsnavn" id="nd-input" maxlength="30" autocomplete="off">
-    <p class="muted small">Etternavnets forbokstav legges til som før, så navnene på planen fortsatt er unike.
-      La feltet stå tomt for å bruke fornavnet.</p>
+    <p class="muted small">Vises nøyaktig slik det skrives – uten forbokstav fra etternavnet. To ansatte kan ikke
+      ha samme navn på planen. La feltet stå tomt for å bruke det vanlige navnet.</p>
     <div class="actions">
       <button class="btn" type="submit">Lagre</button>
       <button class="btn secondary" type="submit" id="nd-clear" name="fjern" value="1">Fjern visningsnavnet</button>
@@ -303,11 +305,22 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
       r.hidden = !ok;
       if (ok) shown++;
     });
+    var clear = document.getElementById("mx-clear");
+    clear.hidden = !(q || f || t);
+    // R41: the «Vis dem» buttons in the notices undo their own filter too
+    document.querySelectorAll("[data-show]").forEach(function (b) {
+      if (!b.dataset.label) b.dataset.label = b.textContent;
+      b.textContent = f === b.dataset.show ? "Vis alle" : b.dataset.label;
+    });
     var empty = rows.filter(function (r) { return r.dataset.empty === "1" && r.dataset.temp !== "1"; }).length;
     count.textContent = (shown === total ? total + " ansatte" : "viser " + shown + " av " + total)
       + (empty ? " · " + empty + " uten kompetanse ennå" : "");
   }
   [search, filter, title].forEach(function (el) { if (el) el.addEventListener("input", applyFilter); });
+  document.getElementById("mx-clear").addEventListener("click", function () {
+    search.value = ""; filter.value = ""; if (title) title.value = "";
+    applyFilter();
+  });
   applyFilter();
 
   // Save: only the changed cells travel, each with the value it had when the
@@ -371,8 +384,9 @@ Klikk en celle for å bytte, eller bruk tastaturet: piltaster flytter, <kbd>J</k
     b.addEventListener("click", function () {
       var f = document.getElementById("mx-filter");
       if (!f) return;
-      f.value = b.dataset.show; f.dispatchEvent(new Event("input"));
-      f.scrollIntoView({block: "center", behavior: "smooth"});
+      var off = f.value === b.dataset.show;            // pressed again («Vis alle»): the filter goes
+      f.value = off ? "" : b.dataset.show; f.dispatchEvent(new Event("input"));
+      if (!off) f.scrollIntoView({block: "center", behavior: "smooth"});
     });
   });
 </script>
