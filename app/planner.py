@@ -65,11 +65,28 @@ def load_demand(conn: sqlite3.Connection, day_type: str):
     return required, zone_total
 
 
+WEEKDAY_GROUPS = ("tidligvakt", "mellomvakt", "senvakt")
+
+
+def weekday_group(start: str, end: str) -> str:
+    """Which group a helgevakt shift counts as on a weekday (R43), from its
+    hours: 08–16 is a Dagvakt, 10–18 a Mellomvakt (it spans the two), 14–22
+    an Aftenvakt. Nights stay nights."""
+    a, b = (domain.parse_time(t) for t in (start, end))
+    m_a, m_b = a.hour * 60 + a.minute, b.hour * 60 + b.minute
+    if m_b <= m_a or m_a >= 21 * 60:
+        return "nattevakt"
+    if m_a < 12 * 60:
+        return "tidligvakt" if m_b <= 16 * 60 else "mellomvakt"
+    return "mellomvakt" if m_a < 13 * 60 else "senvakt"
+
+
 def day_shifts(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
     """employee_id -> {code, start, end, category} for everyone SF can plan
     that day. Left out: U-coded days (D55), full-day absences, and roster days
     held out by a job-title rule (D87). `end` honours an F3 short day (D92)."""
     date_str = date.isoformat()
+    weekday = domain.day_kind(date) == "weekday"
     absent = {
         row["employee_id"]
         for row in conn.execute(
@@ -88,7 +105,7 @@ def day_shifts(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
         """SELECT r.employee_id, r.shift_code, r.hold, r.end_override,
                   COALESCE(r.start_override, s.start) AS start, s.end,
                   COALESCE(r.category_override, s.category) AS category,
-                  s.utpost_code FROM roster r
+                  s.utpost_code, s.weekday_category FROM roster r
            JOIN shift_codes s ON s.code = r.shift_code WHERE r.date = ?""",
         (date_str,),
     ):
@@ -99,8 +116,13 @@ def day_shifts(conn: sqlite3.Connection, date: dt.date) -> dict[str, dict]:
             start, end = _without_absences(date, start, end, partial[row["employee_id"]])
             if start is None:
                 continue                                    # away the whole shift
+        category = row["category"]
+        if category == "helgevakt" and weekday:
+            # R43: an H code on a weekday (julaften, nyttårsaften …) is planned
+            # like any shift, in the group its hours (or Vaktkoder) say.
+            category = row["weekday_category"] or weekday_group(row["start"], row["end_override"] or row["end"])
         shifts[row["employee_id"]] = {
-            "code": row["shift_code"], "start": start, "end": end, "category": row["category"],
+            "code": row["shift_code"], "start": start, "end": end, "category": category,
         }
     return shifts
 

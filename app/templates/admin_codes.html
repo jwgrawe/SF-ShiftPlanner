@@ -137,7 +137,7 @@ endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en
 
 {% macro data_attrs(c) %}data-kind="{{ c.kind }}" data-utpost="{{ c.utpost_code }}"
     data-code="{{ c.code }}" data-start="{{ c.start or '' }}" data-end="{{ c.end or '' }}"
-    data-category="{{ c.category or '' }}" data-comment="{{ c.comment or '' }}" data-used="{{ c.used }}"{% endmacro %}
+    data-category="{{ c.category or '' }}" data-weekday="{{ c.weekday_category or '' }}" data-comment="{{ c.comment or '' }}" data-used="{{ c.used }}"{% endmacro %}
 
 <h2 class="vk-h">Vaktkoder <span class="muted small">({{ main|length }})</span></h2>
 <div class="vk-toolbar">
@@ -175,7 +175,8 @@ endre, ignorere og fjerne koder – alt logges, og planen bygges på nytt med en
         {% elif c.kind == "egen_tid" %}<a class="small" href="/import/ukjente">angis per vakt</a>
         {% else %}<span class="muted">–</span>{% endif %}
       </td>
-      <td>{% if c.kind == "vanlig" %}{{ category_labels.get(c.category, c.category) }}{% else %}<span class="muted">–</span>{% endif %}</td>
+      <td>{% if c.kind == "vanlig" %}{{ category_labels.get(c.category, c.category) }}{% if c.weekday_label %}
+          <br><span class="muted small" title="Når koden står på en hverdag (f.eks. julaften), planlegges vakten som en vanlig vakt i denne gruppen">på hverdager: {{ c.weekday_label }}</span>{% endif %}{% else %}<span class="muted">–</span>{% endif %}</td>
       <td>{% if c.used %}{{ c.used }}{% else %}<span class="muted">0</span>{% endif %}</td>
       {{ note_cell(c) }}
       {{ actions_cell(c) }}
@@ -274,6 +275,12 @@ settes under <a href="/admin/regler">Planregler</a>.</p>
           <option value="">Foreslå ut fra starttiden</option>
           {% for category in categories %}<option value="{{ category }}">{{ category_labels[category] }}</option>{% endfor %}
         </select></label>
+      <label class="vk-field" id="vk-weekday-field" hidden><span>På hverdager regnes som
+          <span class="muted small">(når en helgekode står på f.eks. julaften – planlegges da som en vanlig vakt)</span></span>
+        <select name="weekday_category" id="vk-weekday">
+          <option value="">Ut fra tidene</option>
+          {% for category in ("tidligvakt", "mellomvakt", "senvakt") %}<option value="{{ category }}">{{ category_labels[category] }}</option>{% endfor %}
+        </select></label>
       <label class="vk-check"><input type="checkbox" name="utpost" id="vk-utpost" value="yes">
         Utpostkode <span class="muted small">– dager med koden holdes utenfor SF-planleggingen</span></label>
     </div>
@@ -296,7 +303,10 @@ settes under <a href="/admin/regler">Planregler</a>.</p>
   var timed = f("vk-timed");
 
   function kind() { return form.querySelector("input[name=kind]:checked").value; }
+  function syncWeekday() { f("vk-weekday-field").hidden = f("vk-category").value !== "helgevakt"; }
+  f("vk-category").addEventListener("change", syncWeekday);
   function syncKind() {
+    syncWeekday();
     timed.hidden = kind() !== "vanlig";
     f("vk-start").required = f("vk-end").required = kind() === "vanlig";
   }
@@ -321,6 +331,7 @@ settes under <a href="/admin/regler">Planregler</a>.</p>
     f("vk-start").value = values.start || "";
     f("vk-end").value = values.end || "";
     f("vk-category").value = values.category || "";
+    f("vk-weekday").value = values.weekday || "";
     f("vk-utpost").checked = values.utpost === "yes";
     f("vk-comment").value = values.comment || "";
     syncKind(); length();

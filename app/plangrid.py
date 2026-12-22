@@ -282,6 +282,13 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
                  "oncall": short_name.get(oncall.get(p["employee_id"])),
                  "employee_id": p["employee_id"], "shift_category": p["category"]}   # (the editor's menu – R42)
                 for p in crew]
+    # The box is titled by who is in it (R43): «Nattevakt» only when it holds
+    # nights alone; on a day without a grid it is everyone on duty.
+    groups = [c for c in service.SHIFT_CATEGORY_ORDER if any(p["category"] == c for p in crew)]
+    groups += sorted({p["category"] for p in crew} - set(groups))
+    crew_title = (" og ".join(service.SHIFT_CATEGORY_LABELS.get(c, c) for c in groups)
+                  if columns else "På jobb i dag")
+    crew_mixed = bool(columns) and len(groups) > 1
     utpost = []
     for r in conn.execute(
             """SELECT r.employee_id, e.display_name, r.shift_code, COALESCE(r.start_override, s.start) AS start,
@@ -299,6 +306,7 @@ def build(conn: sqlite3.Connection, date: dt.date, published_only: bool = False)
         "published": status["status"] == "published",
         "has_plan": bool(rows) or service.plan_day_row(conn, date) is not None,
         "columns": columns, "zones": zones, "crew": crew_out, "utpost": utpost,
+        "crew_title": crew_title, "crew_mixed": crew_mixed,
         "fleksibel": fleksibel, "utpost_side": utpost_side, "utpost_box": utpost_box,
         "ansvar": [{"name": names.get(e, e), "span": f"{short(a)}–{short(b)}"} for e, a, b in holds],
         "day_info": service.day_info(conn, date),

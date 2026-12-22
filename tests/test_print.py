@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT))
 from app import domain, ansvar, db, demo, importer, planner, plangrid, printout, service  # noqa: E402
 
 SHEET_KEYS = {"date", "weekday", "weekend", "published", "has_plan", "columns", "zones", "crew", "utpost",
-              "ansvar", "day_info", "fleksibel", "utpost_side", "utpost_box"}
+              "ansvar", "day_info", "fleksibel", "utpost_side", "utpost_box",
+              "crew_title", "crew_mixed"}   # the side box is titled by its groups (R43)
 # What the template may show of each person in a cell; the rest (ids, locks)
 # is for the plan editor and must not reach the paper.
 SHOWN_PERSON = {"name", "hours", "ansvar", "mellom",       # «M»: a shift fact, like the hours

@@ -338,6 +338,10 @@ def init_schema(conn: sqlite3.Connection) -> None:
     _ensure_column(conn, "staffing_demand", "edited", "INTEGER NOT NULL DEFAULT 0")
     # A deviation from the turnus the admin chose to keep ("07:00-15:30").
     _ensure_column(conn, "shift_code_defs", "legend_ack", "TEXT")
+    # A helgevakt code on a weekday is planned by its hours (R43): which group
+    # it counts as there – empty means worked out from the times.
+    for table in ("shift_code_defs", "shift_codes"):
+        _ensure_column(conn, table, "weekday_category", "TEXT")
     # Codes learned before D103 move into the master list once. Committed
     # here: callers switch foreign keys off next, which a still-open
     # transaction would silently ignore.
@@ -517,14 +521,17 @@ def sync_shift_codes(conn: sqlite3.Connection) -> None:
         span = (_minutes(end) - _minutes(start)) % (24 * 60)
         crosses = "yes" if r["kind"] == "vanlig" and _minutes(end) <= _minutes(start) else "no"
         rows.append((r["code"], r["kind"], start, end, crosses, r["category"] or "tidligvakt",
-                     r["utpost_code"] or "no", round(span / 60, 2), r["comment"] or ""))
+                     r["utpost_code"] or "no", round(span / 60, 2), r["comment"] or "",
+                     r["weekday_category"] if "weekday_category" in r.keys() else None))
+    rows[0] = rows[0] + (None,)
     conn.executemany(
         """INSERT INTO shift_codes (code, kind, start, end, crosses_midnight, category, utpost_code,
-               duration_hours, comment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+               duration_hours, comment, weekday_category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(code) DO UPDATE SET kind = excluded.kind, start = excluded.start,
                end = excluded.end, crosses_midnight = excluded.crosses_midnight,
                category = excluded.category, utpost_code = excluded.utpost_code,
-               duration_hours = excluded.duration_hours, comment = excluded.comment""", rows)
+               duration_hours = excluded.duration_hours, comment = excluded.comment,
+               weekday_category = excluded.weekday_category""", rows)
     keep = {r[0] for r in rows}
     used = {r[0] for r in conn.execute("SELECT DISTINCT shift_code FROM roster")}
     for (code,) in conn.execute("SELECT code FROM shift_codes").fetchall():

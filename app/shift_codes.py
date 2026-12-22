@@ -70,11 +70,26 @@ def _time(value: str, label: str) -> str:
         raise Invalid(f"{label} må være et klokkeslett (TT:MM), ikke «{value}».") from None
 
 
+WEEKDAY_CHOICES = ("tidligvakt", "mellomvakt", "senvakt")
+
+
+def weekday_label(row) -> str:
+    """How a helgevakt code counts on a weekday (R43), in words."""
+    from .planner import weekday_group
+    from .service import SHIFT_CATEGORY_LABELS
+    chosen = row["weekday_category"] if "weekday_category" in row.keys() else None
+    group = chosen or weekday_group(row["start"], row["end"])
+    text = SHIFT_CATEGORY_LABELS.get(group, group).lower()
+    return text if chosen else f"{text} ut fra tidene"
+
+
 def _describe(row) -> str:
     if row is None:
         return "–"
     if row["kind"] == "vanlig":
         text = f"{row['start']}–{row['end']}, {row['category']}"
+        if row["category"] == "helgevakt":
+            text += f" (på hverdager {weekday_label(row)})"
         return text + (", utpost" if row["utpost_code"] == "yes" else "")
     return KINDS[row["kind"]].lower()
 
@@ -164,6 +179,8 @@ def overview(conn: sqlite3.Connection, today: dt.date) -> dict:
                                  and item["legend"] != (r["start"], r["end"])
                                  and r["legend_ack"] != "-".join(item["legend"]))
         item["used"] = used.get(r["code"], 0)
+        item["weekday_label"] = (weekday_label(r) if r["kind"] == "vanlig" and r["category"] == "helgevakt"
+                                 and r["start"] and r["end"] else "")
         (deleted if r["deleted_at"] else codes).append(item)
     counts = {
         "alle": len(codes),
@@ -208,6 +225,11 @@ def save(conn: sqlite3.Connection, form: dict) -> str:
             raise Invalid("Ukjent vaktkategori.")
     else:
         utpost = "no"
+    # A helgevakt code worked on a weekday (julaften …) is planned as this
+    # group there (R43); empty = from the times.
+    weekday = (form.get("weekday_category") or "") if category == "helgevakt" else ""
+    if weekday and weekday not in WEEKDAY_CHOICES:
+        raise Invalid("Ukjent vaktkategori for hverdager.")
     before = conn.execute("SELECT * FROM shift_code_defs WHERE code = ?", (code,)).fetchone()
     # The quick buttons («Gjør til permisjonskode») send no comment: keep the one there is.
     comment = ((form.get("comment") or "") if "comment" in form else (before["comment"] if before else "") or "").strip()[:300]
@@ -219,16 +241,16 @@ def save(conn: sqlite3.Connection, form: dict) -> str:
         if before is None:
             conn.execute(
                 """INSERT INTO shift_code_defs (code, kind, start, end, category, utpost_code, comment,
-                       source, reviewed, edited, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'manuell', 1, 1, ?)""",
-                (code, kind, start, end, category, utpost, comment, _now()))
+                       weekday_category, source, reviewed, edited, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'manuell', 1, 1, ?)""",
+                (code, kind, start, end, category, utpost, comment, weekday or None, _now()))
             text = f"Vaktkoden {code} lagt til: {_describe({'kind': kind, 'start': start, 'end': end, 'category': category, 'utpost_code': utpost})}."
         else:
             conn.execute(
                 """UPDATE shift_code_defs SET kind = ?, start = ?, end = ?, category = ?,
-                       utpost_code = ?, comment = ?, reviewed = 1, edited = 1, deleted_at = NULL,
-                       updated_at = ? WHERE code = ?""",
-                (kind, start, end, category, utpost, comment, _now(), code))
+                       utpost_code = ?, comment = ?, weekday_category = ?, reviewed = 1, edited = 1,
+                       deleted_at = NULL, updated_at = ? WHERE code = ?""",
+                (kind, start, end, category, utpost, comment, weekday or None, _now(), code))
             after = conn.execute("SELECT * FROM shift_code_defs WHERE code = ?", (code,)).fetchone()
             was = "slettet" if before["deleted_at"] else _describe(before)
             text = f"Vaktkoden {code} endret: {was} → {_describe(after)}."

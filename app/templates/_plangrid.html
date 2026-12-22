@@ -45,8 +45,8 @@
   </section>
   {% endif %}
   {% if g.crew %}
-  <section class="pg-box"><h2>{% if g.columns %}Nattevakt{% else %}På jobb i dag{% endif %} <span>fordeles etter behov</span></h2>
-    <ul class="pg-crew">{% for p in g.crew %}<li class="{% if p.ansvar %}pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}{% if g.columns and p.category != "Nattevakt" %} · {{ p.category }}{% endif %}</small></li>{% endfor %}</ul>
+  <section class="pg-box"><h2>{{ g.crew_title }} <span>fordeles etter behov</span></h2>
+    <ul class="pg-crew">{% for p in g.crew %}<li class="{% if p.ansvar %}pg-ansvar{% endif %}"><b>{{ p.name }}</b> <small>{{ p.hours }}{% if g.crew_mixed %} · {{ p.category }}{% endif %}</small></li>{% endfor %}</ul>
   </section>
   {% endif %}
   {% if g.fleksibel %}

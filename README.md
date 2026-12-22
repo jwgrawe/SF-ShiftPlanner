@@ -289,7 +289,7 @@ Requires Python ≥ 3.11; only `import_competencies.py` needs a package
 | Grunnbemanning | staffing demand | Required head-count per function per hour |
 | Rullering | rotation | The once-per-shift zone swap uren ↔ ren (11:00 / 16:00 / 18:00 by shift category) |
 | Tungt arbeid / intensitet | heavy work / intensity | 0–1 scalar per function and time window; exposure limited per week |
-| Vaktkode | shift code | e.g. `D` 07–15; categorized tidlig-/sen-/mellom-/natte-/helgevakt |
+| Vaktkode | shift code | e.g. `D` 07–15; categorized tidlig-/sen-/mellom-/natte-/helgevakt. A helgevakt code (H1/H2) on a weekday such as julaften is planned by its hours, or as Vaktkoder says (D163) |
 | Mellomvakt | mid shift | Shift spanning both ordinary rotation points; rotates at 16:00 |
 | Turnus | roster | Who works which shift code on which date (10-week base, repeats ~6 months) |
 | Plan *(HR system)* | planned roster | The turnus export — planned shifts, a whole year per file |
