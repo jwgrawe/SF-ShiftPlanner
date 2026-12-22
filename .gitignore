@@ -23,6 +23,8 @@ venv/
 # OS / editors
 .DS_Store
 Thumbs.db
+# Windows shortcuts: they hold the full path on that PC (user name, folders)
+*.lnk
 .idea/
 .vscode/
 
